@@ -1,0 +1,2 @@
+# WebSafetyAttack-DefensePlatform
+面向教学场景的轻量化Web安全攻防实训平台，集成常见Web漏洞复现环境与基础防护验证模块，适合课程作业、新手入门安全攻防实操练习。
