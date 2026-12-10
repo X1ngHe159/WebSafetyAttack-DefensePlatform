@@ -1,0 +1,42 @@
+{% extends "clinic/base.html" %}
+{% block title %}报告附件{% endblock %}
+{% block content %}
+<section class="clinic-page-head">
+  <span class="clinic-eyebrow">REPORT ATTACHMENT</span>
+  <h1>报告附件</h1>
+  <p>报告编号 {{ report.id }}{% if name %} · 当前目录：{{ name }}{% endif %}</p>
+</section>
+<div class="clinic-grid-2">
+  <section class="clinic-card">
+    {% if listing %}
+    <h2>附件目录</h2>
+    <ul class="clinic-file-list">
+      {% for entry in listing %}
+      <li><a href="{{ clinic_url('clinic.report_attachment', report_id=report.id, name=entry.path) }}"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> {{ entry.name }}</a></li>
+      {% else %}
+      <li class="clinic-muted">目录为空。</li>
+      {% endfor %}
+    </ul>
+    {% elif image %}
+    <figure class="clinic-file-preview">
+      <img src="data:image/png;base64,{{ image }}" alt="附件预览">
+      <figcaption>{{ name }}</figcaption>
+    </figure>
+    {% elif text %}
+    <h2>附件内容</h2>
+    <pre class="clinic-file-text">{{ text }}</pre>
+    {% else %}
+    <p class="clinic-muted">该附件不是可预览的文本文件。</p>
+    {% endif %}
+    <div class="clinic-btn-row"><a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.report_detail', report_id=report.id) }}">返回报告详情</a></div>
+  </section>
+  <aside class="clinic-card">
+    <h2>附件说明</h2>
+    <ul class="clinic-help-list">
+      <li>附件与门诊报告同步归档，供接诊医生调阅。</li>
+      <li>附件由检验科统一上传，如需补传请联系检验科。</li>
+      <li>附件内容仅供本人本次就诊参考。</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}

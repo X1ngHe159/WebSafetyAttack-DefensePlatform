@@ -1,0 +1,18 @@
+{% set scene_icons = {'weakpwd':'shop','sqli':'search','upload':'image','idor':'receipt'} %}
+{% macro price(cents) -%}¥{{ "%.2f"|format(cents / 100) }}{%- endmacro %}
+
+{% macro crumbs(current) -%}
+<nav class="market-crumb" aria-label="当前位置"><a href="{{ shop_url('range1.index') }}">商城首页</a><span aria-hidden="true">/</span><span aria-current="page">{{ current }}</span></nav>
+{%- endmacro %}
+
+{% macro flag_field(label, value) -%}
+<div class="private-field">
+  <span class="field-label">{{ label }}</span>
+  <div class="private-value"><code id="case-flag">{{ value }}</code><button type="button" class="copy-flag" data-copy-flag><i class="bi bi-copy" aria-hidden="true"></i> 复制 Flag</button></div>
+  <span class="copy-status" role="status"></span>
+</div>
+{%- endmacro %}
+
+{% macro submit_link() -%}
+<div class="shop-actions dossier-actions"><a class="btn btn-primary" href="{{ url_for('team.submit', instance_id=g.shop_instance.id) }}">去提交 Flag</a></div>
+{%- endmacro %}

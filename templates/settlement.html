@@ -1,0 +1,13 @@
+{% extends 'base.html' %}{% block title %}本场结算{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('home') }}">训练总览</a> / 本场结算</div>
+<div class="page-heading"><div><span class="eyebrow">ROUND RESULT</span><h1 class="page-title">{{ settlement.title }} <small>#{{ settlement.instance_id }}</small></h1><p class="subtle">本场排名在结算时固化，只结算一次；积分与扣分已并入总榜。</p></div></div>
+<section class="panel table-panel">
+  <div class="panel-head"><h2>{{ icon('trophy') }} 本场排名</h2><span class="subtle">{{ settlement.settled_at|hk_time }} 结算 · {{ settlement.team_count }} 支队伍 · 截止 {{ settlement.deadline|hk_time }}</span></div>
+  <div class="table-responsive"><table class="data-table board-table"><thead><tr><th scope="col">排名</th><th scope="col">队伍</th><th scope="col">本场已解出</th><th scope="col">本场得分</th></tr></thead><tbody>
+  {% for row in rows %}<tr><td><span class="rank-num">{{ '%02d'|format(row.rank) }}</span></td><th scope="row">{{ row.team_name }}</th><td>{{ row.solved }} 项</td><td class="score-cell">{{ row.score }}</td></tr>
+  {% else %}<tr><td colspan="4">本场没有参赛队伍</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="board-note">{{ icon('info-circle') }} 结算结果只生成一次；到期后该实例不再接受提交，已有成绩保留。</p>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>京选集市 · 页面提示</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}"><link rel="stylesheet" href="{{ url_for('static',filename='shop.css') }}"></head>
+<body><main class="container py-5">
+<p class="text-danger fw-bold">京选集市</p><h1 class="h3">{{ message }}</h1><p class="text-secondary">HTTP {{ code }}</p>
+{% if g.shop_instance and g.shop_instance.status=='running' %}<a class="link-danger me-3" href="{{ shop_url('range1.index') }}">返回商城</a>{% endif %}
+{% if g.user and g.user.role=='admin' %}<a class="link-danger" href="{{ url_for('admin.index') }}">返回发布管理</a>
+{% else %}<a class="link-danger" href="{{ url_for('team.index') }}">返回队伍空间</a>{% endif %}</main></body>
+</html>

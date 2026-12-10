@@ -1,0 +1,27 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import price with context %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block shop_content %}
+<nav class="market-crumb" aria-label="当前位置"><a href="{{ shop_url('range1.index') }}">商城首页</a><span>/</span><a href="{{ shop_url('range1.index', category=product.category) }}">{{ product.category }}</a><span>/</span><span>{{ product.name }}</span></nav>
+<section class="goods-detail">
+  <div class="goods-detail-photo">{% if product.id in (1,2,3,4) %}<img src="{{ url_for('static',filename='catalog/product-' ~ product.id ~ '.webp') }}" alt="{{ product.name }}商品图">{% else %}<i class="bi bi-box" aria-hidden="true"></i>{% endif %}</div>
+  <div class="goods-summary"><span class="market-meta">{{ product.category }}</span><h1>{{ product.name }}</h1><p>{{ product.description }}</p>
+    <div class="goods-offer"><span>销售价</span><strong class="goods-price">{{ price(product.price_cents) }}</strong></div>
+    <p class="goods-merchant"><i class="bi bi-shop" aria-hidden="true"></i>{% if preview %}{{ seller_name(product.id) }}{% else %}<a href="{{ shop_url('range1.merchant') }}">{{ seller_name(product.id) }}</a>{% endif %}</p>
+    <a class="market-action" href="#shop-comments">查看商品评论</a>
+  </div>
+</section>
+<section class="review-section" aria-labelledby="shop-comments">
+  <div class="catalog-head"><h2 id="shop-comments">商品评论</h2><span>{{ comments|length + (1 if review_body else 0) }} 条评论</span></div>
+  <div class="shop-comments">
+    {% for item in comments %}<article><strong>{{ item.team_name }}</strong><p>{{ item.body }}</p></article>{% endfor %}
+    {% if review_body %}<article><strong>{{ reviewer }}</strong><p>{{ review_body }}</p></article>{% endif %}
+  </div>
+  {% if not preview %}<form method="post" action="{{ shop_url('range1.comment', product_id=product.id) }}" class="shop-box review-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="shop-question" for="shop-comment">写商品评论</label>
+    <textarea id="shop-comment" class="form-control" name="body" rows="3" maxlength="300" required></textarea>
+    <div class="shop-actions"><button type="submit" class="btn btn-primary">添加评论</button></div>
+  </form>{% endif %}
+</section>
+{% endblock %}

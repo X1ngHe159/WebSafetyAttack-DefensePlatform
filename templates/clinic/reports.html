@@ -1,0 +1,28 @@
+{% extends "clinic/base.html" %}
+{% block title %}我的报告{% endblock %}
+{% block content %}
+<section class="clinic-page-head">
+  <span class="clinic-eyebrow">MY REPORTS</span>
+  <h1>我的报告</h1>
+  <p>检查报告在采样后由检验科录入，可在线查看结果摘要与医生结论。</p>
+</section>
+<section class="clinic-card">
+  {% if reports %}
+  <table class="clinic-table">
+    <thead><tr><th>报告编号</th><th>检查项目</th><th>结论</th><th>操作</th></tr></thead>
+    <tbody>
+      {% for report in reports %}
+      <tr>
+        <td><a href="{{ clinic_url('clinic.report_detail', report_id=report.id) }}">{{ report.id }}</a></td>
+        <td>{{ report.test_name }}</td>
+        <td class="clinic-muted">{{ report.conclusion }}</td>
+        <td><a href="{{ clinic_url('clinic.report_detail', report_id=report.id) }}">查看报告</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="clinic-empty">暂时没有检查报告。</div>
+  {% endif %}
+</section>
+{% endblock %}

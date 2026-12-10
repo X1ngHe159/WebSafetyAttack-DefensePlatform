@@ -1,0 +1,24 @@
+{% extends 'base.html' %}{% block title %}发布管理{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('home') }}">训练总览</a> / 发布管理</div>
+<div class="page-heading"><div><span class="eyebrow">ADMIN CONSOLE</span><h1 class="page-title">发布管理</h1><p class="subtle">每次发布都会生成独立的实例与四枚 Flag，并立即开始倒计时。平台每次重启会清空对战现场：进行中的实例自动结算并归档，队伍端与总榜不再显示，只有管理员能看到和删除。</p></div><a class="btn btn-primary" href="{{ url_for('admin.publish') }}">{{ icon('plus-lg') }} 发布新实例</a></div>
+<section class="panel table-panel mb-3" aria-label="队伍排名" data-score-source="{{ url_for('scoreboard_live', view='table') }}">
+  <div class="panel-head"><h2>{{ icon('trophy') }} 队伍排名</h2><span class="live-chip"><span class="dot"></span><span data-score-status role="status">每秒更新</span></span></div>
+  {% set score_view = 'table' %}{% include '_rankings.html' %}
+</section>
+{% set archived_count = instances|selectattr('archived_at')|list|length %}
+<section class="panel table-panel"><div class="panel-head"><h2>{{ icon('collection') }} 实例记录</h2><span class="subtle">{{ instances|length }} 个实例{% if archived_count %} · {{ archived_count }} 个历史实例{% endif %}</span>
+  {% if archived_count %}<form method="post" action="{{ url_for('admin.clear_archived') }}">{{ csrf() }}<button class="text-btn clear-archived" type="submit">清空历史实例</button></form>{% endif %}</div>
+{% if instances %}<div class="table-responsive"><table class="data-table"><thead><tr><th>实例</th><th>发布时间</th><th>截止时间</th><th>剩余时间</th><th>状态</th><th>操作</th></tr></thead><tbody>
+{% for row in instances %}<tr><th scope="row">{{ row.title }} <small>#{{ row.id }}</small></th><td>{{ row.published_at|hk_time }}</td><td>{{ row.deadline|hk_time }}</td><td>{% if row.archived_at %}<span class="subtle">已清理</span>{% elif row.status=='running' %}{% if row.deadline %}<span data-countdown="{{ row.deadline_epoch_ms }}">剩余 {{ row.remaining_seconds|remain_text }}</span>{% else %}<span class="subtle">未设时限</span>{% endif %}{% else %}<span class="subtle">{{ row.settled_at|hk_time }} 已结算</span>{% endif %}</td><td>{% if row.archived_at %}<span class="state closed">已归档</span>{% elif row.status=='running' %}<span class="state running">进行中</span>{% else %}<span class="state closed">已关闭</span>{% endif %}</td><td>
+<div class="button-row">
+{% if row.status=='running' and not row.archived_at %}<a class="btn btn-outline-secondary" href="{{ range_entry(row) }}" target="_blank" rel="noopener">预览靶场</a>
+<form method="post" action="{{ url_for('admin.close',instance_id=row.id) }}">{{ csrf() }}<button class="text-btn close-instance" type="submit">关闭实例</button></form>{% endif %}
+{% if row.settlement_id %}<a class="btn btn-outline-secondary" href="{{ url_for('settlement', instance_id=row.id) }}">查看结算</a>{% endif %}
+<form method="post" action="{{ url_for('admin.delete',instance_id=row.id) }}">{{ csrf() }}<button class="text-btn danger delete-instance" type="submit">删除实例</button></form>
+</div></td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="empty"><span class="section-icon">{{ icon('box-seam') }}</span><h3>还没有训练实例</h3><p>从靶场库发布第一个实例，队伍即可开始训练。</p><a href="{{ url_for('admin.publish') }}">前往靶场库</a></div>{% endif %}
+</section><script src="{{ url_for('static', filename='manage.js') }}" defer></script>
+<script src="{{ url_for('static', filename='countdown.js') }}" defer></script>
+<script src="{{ url_for('static', filename='scoreboard.js') }}" defer></script>
+{% endblock %}

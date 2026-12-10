@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% block title %}队伍空间{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('home') }}">训练总览</a> / 队伍空间</div>
+<div class="page-heading"><div><span class="eyebrow">TEAM WORKSPACE</span><h1 class="page-title">{{ g.user.team_name }}的训练空间</h1><p class="subtle">选择进行中的实例，从商城四个业务接口里找到本实例的四枚 Flag，回到这里提交。</p></div><a class="btn btn-outline-secondary" href="{{ url_for('team.submit') }}">{{ icon('flag') }} 提交 Flag</a></div>
+<div class="mini-stats"><span>本队得分 <b>{{ stats.score }}</b></span><span>已解出 <b>{{ stats.solved }}</b></span></div>
+<section class="panel table-panel"><div class="panel-head"><h2>{{ icon('broadcast') }} 进行中的实例</h2><span class="subtle">{{ instances|length }} 个实例</span></div>
+{% if instances %}<div class="instance-list">{% for row in instances %}<article><div class="instance-main"><span class="section-icon">{{ icon('shop') }}</span><div><h3>{{ row.title }} <small>#{{ row.id }}</small></h3><p>{{ row.published_at|hk_time }} 发布 · {% if row.deadline %}<span data-countdown="{{ row.deadline_epoch_ms }}">剩余 {{ row.remaining_seconds|remain_text }}</span>{% else %}未设时限{% endif %}</p></div></div><div class="button-row"><a class="btn btn-outline-secondary" href="{{ url_for('team.submit',instance_id=row.id) }}">提交 Flag</a><a class="btn btn-primary" href="{{ range_entry(row) }}">进入实例</a></div></article>{% endfor %}</div>
+{% else %}<div class="empty"><span class="section-icon">{{ icon('hourglass-split') }}</span><h3>等待管理员发布实例</h3><p>实例发布后，刷新此页即可进入。</p><a href="{{ url_for('team.index') }}">刷新列表</a></div>{% endif %}</section>
+{% if closed_instances %}<section class="panel table-panel"><div class="panel-head"><h2>{{ icon('check2-circle') }} 已结束的实例</h2><span class="subtle">{{ closed_instances|length }} 个实例</span></div>
+<div class="instance-list">{% for row in closed_instances %}<article><div class="instance-main"><span class="section-icon">{{ icon('shop') }}</span><div><h3>{{ row.title }} <small>#{{ row.id }}</small></h3><p>{{ row.settled_at|hk_time }} 结算 · 本场成绩已保留</p></div></div><div class="button-row"><a class="btn btn-outline-secondary" href="{{ url_for('settlement', instance_id=row.id) }}">本场结算</a></div></article>{% endfor %}</div></section>{% endif %}
+<script src="{{ url_for('static', filename='countdown.js') }}" defer></script>
+{% endblock %}

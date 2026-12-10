@@ -1,0 +1,40 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import price with context %}
+{% block title %}{{ '商品搜索' if query else categories.get(category, '商城首页') }}{% endblock %}
+{% block shop_content %}
+{% if not query and not category %}
+<div class="market-showcase">
+  <section class="market-feature" aria-labelledby="featured-title">
+    <div class="feature-copy"><span class="feature-kicker">灯具照明</span><h1 id="featured-title">折叠阅读灯</h1><p>三档暖光，可调灯臂。</p>
+      <a class="market-action" href="{{ shop_url('range1.product', product_id=4) }}">查看商品</a></div>
+    <img src="{{ url_for('static',filename='catalog/product-4.webp') }}" alt="" class="feature-photo" fetchpriority="high">
+  </section>
+  <aside class="market-member"><header><span class="member-symbol"><i class="bi bi-person" aria-hidden="true"></i></span><div><span class="market-meta">{{ '预览模式' if preview else '会员中心' }}</span><h2>{{ '管理员' if preview else g.user.team_name }}</h2></div></header>
+    {% if preview %}
+    <p>浏览本实例的商品目录与详情。</p><a class="preview-back" href="{{ url_for('admin.index') }}">返回发布管理</a>
+    {% else %}
+    <div class="member-services">
+      <a href="{{ shop_url('range1.upload') }}"><i class="bi bi-person-bounding-box" aria-hidden="true"></i> 头像管理</a>
+      <a href="{{ shop_url('range1.orders') }}"><i class="bi bi-receipt" aria-hidden="true"></i> 我的订单</a>
+      <a href="{{ shop_url('range1.notices') }}"><i class="bi bi-bell" aria-hidden="true"></i> 消息通知</a>
+    </div>
+    {% endif %}
+  </aside>
+</div>
+{% set top = shop_notices[0] %}
+<a class="market-notice-bar" href="{{ shop_url('range1.notices') }}"><span class="notice-chip">{{ top[0] }}</span><span class="notice-line">{{ top[1] }}：{{ top[2][:44] }}…</span><span class="notice-more">查看全部</span></a>
+{% endif %}
+<section class="market-catalogue" aria-labelledby="catalog-title">
+  <div class="catalog-head">
+    {% if query %}<h1 id="catalog-title">“{{ query }}”的搜索结果</h1>{% elif category %}<h1 id="catalog-title">{{ categories[category] }}</h1>{% else %}<h2 id="catalog-title">精选商品</h2>{% endif %}
+    <span>{{ products|length }} 件商品</span>
+  </div>
+  {% if products %}<div class="market-products">
+    {% for product in products %}
+    <a class="goods-card" href="{{ shop_url('range1.product', product_id=product.id) }}">
+      <div class="goods-image">{% if product.id in (1,2,3,4) %}<img src="{{ url_for('static',filename='catalog/product-' ~ product.id ~ '.webp') }}" alt="" loading="lazy">{% else %}<i class="bi bi-box" aria-hidden="true"></i>{% endif %}</div>
+      <div class="goods-copy"><small>{{ product.category }}</small><h3>{{ product.name }}</h3><p>{{ product.description }}</p><span class="goods-seller"><i class="bi bi-shop" aria-hidden="true"></i> {{ seller_name(product.id) }}</span><strong class="goods-price">{{ price(product.price_cents) }}</strong></div>
+    </a>{% endfor %}
+  </div>{% else %}<div class="shop-box market-empty"><i class="bi bi-search" aria-hidden="true"></i><p>没有找到相关商品。试试商品名称或分类。</p><a href="{{ shop_url('range1.index') }}">查看全部商品</a></div>{% endif %}
+</section>
+{% endblock %}

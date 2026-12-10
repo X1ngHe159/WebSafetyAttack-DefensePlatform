@@ -1,0 +1,34 @@
+{% extends "clinic/base.html" %}
+{% block title %}帮助{% endblock %}
+{% block content %}
+<section class="clinic-page-head">
+  <span class="clinic-eyebrow">HELP</span>
+  <h1>帮助</h1>
+  <p>校医院预约平台的常见使用问题。</p>
+</section>
+<div class="clinic-grid-2">
+  <section class="clinic-card">
+    <h2>怎么预约</h2>
+    <ul class="clinic-help-list">
+      <li>在首页查看科室与出诊时间，到一楼前台或通过班级健康委员预约。</li>
+      <li>预约后会生成预约编号，可在“我的预约”里查看与改约。</li>
+      <li>改约时请填写新的就诊时间与主诉，便于医生提前了解情况。</li>
+    </ul>
+    <h2 style="margin-top:18px">报告多久能看</h2>
+    <ul class="clinic-help-list">
+      <li>血常规等常规检查采样后当天出结果。</li>
+      <li>报告会显示检查项目、结果摘要与检验结论。</li>
+      <li>对结果有疑问时，携带报告到全科门诊复诊。</li>
+    </ul>
+  </section>
+  <aside class="clinic-card">
+    <h2>联系方式</h2>
+    <ul class="clinic-help-list">
+      <li>门诊前台：校医院一楼，08:30 - 17:00</li>
+      <li>校医院值班电话：021-0000-0000（教学演示）</li>
+      <li>心理支持热线：校内分机 8000</li>
+    </ul>
+    <p class="clinic-hint">本平台为课堂演练环境，页面中的姓名、学号、电话均为虚构数据。</p>
+  </aside>
+</div>
+{% endblock %}

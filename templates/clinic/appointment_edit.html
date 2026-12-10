@@ -1,0 +1,28 @@
+{% extends "clinic/base.html" %}
+{% block title %}改约{% endblock %}
+{% block content %}
+<section class="clinic-page-head">
+  <span class="clinic-eyebrow">RESCHEDULE</span>
+  <h1>改约</h1>
+  <p>预约编号 {{ appointment.id }} · 当前就诊人 {{ appointment.student_name }}</p>
+</section>
+<section class="clinic-card">
+  <form class="clinic-form" method="post" action="{{ clinic_url('clinic.appointment_edit', appointment_id=appointment.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="instance_id" value="{{ g.clinic_instance.id }}">
+    <label for="department">科室</label>
+    <select id="department" name="department">
+      {% for department, doctor, summary, time_range in departments %}<option value="{{ department }}" {% if department == appointment.department %}selected{% endif %}>{{ department }} · {{ doctor }}</option>{% endfor %}
+    </select>
+    <label for="scheduled_at">就诊时间</label>
+    <input id="scheduled_at" name="scheduled_at" value="{{ appointment.scheduled_at }}" maxlength="40">
+    <label for="chief_complaint">主诉</label>
+    <textarea id="chief_complaint" name="chief_complaint" maxlength="200">{{ appointment.chief_complaint }}</textarea>
+    <div class="clinic-note"><b>门诊工作站备注</b>{{ appointment.internal_note }}</div>
+    <div class="clinic-btn-row">
+      <button class="clinic-btn" type="submit">保存修改</button>
+      <a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.appointment_detail', appointment_id=appointment.id) }}">取消</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

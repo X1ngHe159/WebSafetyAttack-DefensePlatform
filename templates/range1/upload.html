@@ -1,0 +1,24 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import crumbs with context %}
+{% block title %}头像管理{% endblock %}
+{% block shop_content %}
+{{ crumbs('头像管理') }}
+<header class="shop-head"><h1>头像管理</h1><p>上传一张 PNG 图片作为会员头像，提交后会返回存证回执。</p></header>
+<div class="case-layout">
+  <section class="shop-box business-card" aria-labelledby="avatar-title">
+    <div class="dossier-heading"><i class="bi bi-person-square" aria-hidden="true"></i><div><span class="market-meta">会员资料</span><h2 id="avatar-title">上传头像</h2></div></div>
+    <form method="post" enctype="multipart/form-data" class="shop-file mt-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="shop-question" for="avatar">选择 PNG 图片</label>
+      <p id="avatar-help">头像仅支持 PNG 格式，请确认画面清晰、内容合规。</p>
+      <input id="avatar" type="file" name="avatar" class="form-control" accept="image/png" aria-describedby="avatar-help">
+      <div class="shop-actions"><button class="btn btn-primary" type="submit">上传并获取回执</button>
+        <button class="btn btn-outline-secondary" type="submit" name="use_sample" value="1">用课堂样图上传</button></div>
+    </form>
+  </section>
+  <aside class="shop-box private-folder" aria-labelledby="upload-help">
+    <div class="dossier-heading"><i class="bi bi-clipboard-data" aria-hidden="true"></i><div><span class="market-meta">上传说明</span><h2 id="upload-help">回执与存证</h2></div></div>
+    <p class="mt-3">上传成功后，回执会给出文件在服务器上的保存路径，并提供一个读取回执内容的入口，方便日后核对。</p>
+  </aside>
+</div>
+{% endblock %}

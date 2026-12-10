@@ -1,0 +1,36 @@
+{% extends "clinic/base.html" %}
+{% block title %}报告详情{% endblock %}
+{% block content %}
+<section class="clinic-page-head">
+  <span class="clinic-eyebrow">REPORT</span>
+  <h1>{{ report.test_name }}报告</h1>
+  <p>报告编号 {{ report.id }}</p>
+</section>
+<div class="clinic-grid-2">
+  <section class="clinic-card">
+    <h2>检查信息</h2>
+    <dl class="clinic-fields">
+      <dt>报告编号</dt><dd>{{ report.id }}</dd>
+      <dt>检查项目</dt><dd>{{ report.test_name }}</dd>
+      <dt>就诊人</dt><dd>{{ report.student_name }}（{{ report.student_no }}）</dd>
+      <dt>班级</dt><dd>{{ report.class_name }}</dd>
+    </dl>
+    <h2 style="margin-top:18px">结果摘要</h2>
+    <p class="clinic-muted">{{ report.items }}</p>
+    <h2 style="margin-top:18px">检验结论</h2>
+    <p>{{ report.conclusion }}</p>
+    <div class="clinic-note"><b>医生复核意见</b>{{ report.reviewer_note }}</div>
+    <h2 style="margin-top:18px">报告附件</h2>
+    <p class="clinic-muted">附件由检验科统一归档：<a class="clinic-chip" href="{{ clinic_url('clinic.report_attachment', report_id=report.id) }}">{{ attachment_name }}</a></p>
+    <div class="clinic-btn-row"><a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.reports') }}">返回我的报告</a></div>
+  </section>
+  <aside class="clinic-card">
+    <h2>报告说明</h2>
+    <ul class="clinic-help-list">
+      <li>报告结果仅供本次就诊参考。</li>
+      <li>如指标异常，请携带报告到全科门诊复诊。</li>
+      <li>纸质报告可在门诊一楼自助机打印。</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}

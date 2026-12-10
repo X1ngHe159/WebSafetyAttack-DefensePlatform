@@ -1,0 +1,60 @@
+{% set preview = g.shop_preview|default(false) %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}商城首页{% endblock %} · 京选集市</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
+  <script src="{{ url_for('static', filename='shop-flag.js') }}" defer></script>
+</head>
+<body class="shop-shell">
+  <a class="shop-skip" href="#shop-main">跳到页面内容</a>
+  <header class="market-head">
+    <div class="market-toolbar"><div class="market-wrap">
+      <span>商城实例 #{{ g.shop_instance.id }}{% if preview %} · 管理员预览{% endif %}</span>
+      <span class="toolbar-links">
+        {% if not preview %}<a href="{{ shop_url('range1.notices') }}"><i class="bi bi-bell" aria-hidden="true"></i> 消息通知</a>
+        <a href="{{ shop_url('range1.merchant_login') }}"><i class="bi bi-shop" aria-hidden="true"></i> 商家登录</a>{% endif %}
+        <a href="{{ url_for('admin.index' if preview else 'team.index') }}"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> {{ '返回发布管理' if preview else '返回队伍空间' }}</a>
+      </span>
+    </div></div>
+    <div class="market-wrap market-mast">
+      <a class="market-brand" href="{{ shop_url('range1.index') }}" aria-label="京选集市首页"><span class="market-sign"><i class="bi bi-bag-check-fill" aria-hidden="true"></i></span><strong>京选集市</strong></a>
+      <div class="market-search-box">
+        <form class="market-search" action="{{ url_for('range1.index') }}" method="get" role="search">
+          <input type="hidden" name="instance_id" value="{{ g.shop_instance.id }}">
+          <i class="bi bi-search" aria-hidden="true"></i><label class="visually-hidden" for="market-query">搜索商品或分类</label>
+          <input id="market-query" type="search" name="q" maxlength="80" placeholder="搜索商品或分类" value="{{ query|default('') }}" autocomplete="off" aria-controls="search-history" aria-expanded="false">
+          <button type="submit">搜索</button>
+        </form>
+        {% if not preview %}
+        <div class="search-history" id="search-history" hidden>
+          <span class="search-history-title"><i class="bi bi-clock-history" aria-hidden="true"></i> 最近搜索</span>
+          <ul>
+            {% for term in search_history %}<li><a href="{{ shop_url('range1.search_legacy', q=term) }}"><span>{{ term }}</span><small>查看历史搜索结果</small></a></li>{% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+      {% if not preview %}<a class="my-order-link" href="{{ shop_url('range1.orders') }}"><i class="bi bi-receipt" aria-hidden="true"></i> 我的订单</a>{% endif %}
+    </div>
+    <nav aria-label="商品分类" class="market-categories"><div class="market-wrap">
+      <a class="cat-index" href="{{ shop_url('range1.index') }}" {% if request.endpoint == 'range1.index' and not query and not category %}aria-current="page"{% endif %}><i class="bi bi-grid" aria-hidden="true"></i> 全部商品</a>
+      {% for key, label in categories.items() %}<a href="{{ shop_url('range1.index', category=key) }}" {% if category|default('') == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+    </div></nav>
+  </header>
+  <main class="market-wrap market-main" id="shop-main">
+    {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="alert alert-{{ category }}" role="status">{{ message }}</div>{% endfor %}{% endwith %}
+    {% block shop_content %}{% endblock %}
+  </main>
+  <footer class="market-footer"><div class="market-wrap">
+    <a class="market-foot-brand" href="{{ shop_url('range1.index') }}"><i class="bi bi-bag-check-fill" aria-hidden="true"></i> 京选集市</a>
+    <span>靶场一号 · 课堂模拟商城</span>
+    {% if not preview %}<a href="{{ shop_url('range1.merchant_login') }}">商家登录</a>{% endif %}
+  </div></footer>
+  <script src="{{ url_for('static', filename='search-history.js') }}" defer></script>
+</body>
+</html>

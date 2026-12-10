@@ -1,0 +1,18 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import crumbs with context %}
+{% block title %}回执内容{% endblock %}
+{% block shop_content %}
+{{ crumbs('头像管理 / 回执内容') }}
+<header class="shop-head"><h1>回执内容</h1><p>{{ name }}</p></header>
+<section class="shop-box business-card" aria-labelledby="file-content">
+  <div class="dossier-heading"><i class="bi bi-file-earmark-text" aria-hidden="true"></i><div><span class="market-meta">服务器文件</span><h2 id="file-content">读取结果</h2></div></div>
+  {% if image %}
+  <figure class="file-preview"><img src="data:image/png;base64,{{ image }}" alt="回执图片预览"><figcaption>图片文件预览</figcaption></figure>
+  {% elif text %}
+  <pre class="file-text">{{ text }}</pre>
+  {% else %}
+  <p class="access-note"><i class="bi bi-info-circle" aria-hidden="true"></i> 该文件不是文本文件，无法以文本方式预览。</p>
+  {% endif %}
+  <div class="shop-actions"><a class="btn btn-primary" href="{{ shop_url('range1.upload') }}">返回头像管理</a></div>
+</section>
+{% endblock %}

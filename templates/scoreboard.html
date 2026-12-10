@@ -1,0 +1,10 @@
+{% extends 'base.html' %}{% block title %}队伍积分榜{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('home') }}">训练总览</a> / 积分榜</div>
+<div class="page-heading"><div><span class="eyebrow">SCOREBOARD</span><h1 class="page-title">队伍积分榜</h1><p class="subtle">按累计得分排名，同分时首次得解较早的队伍优先。</p></div><div class="live-chip"><span class="dot"></span><span data-score-status role="status">每秒更新</span></div></div>
+{% set rows = ranked_teams() %}
+<section class="panel table-panel" aria-label="队伍名次" data-score-source="{{ url_for('scoreboard_live', view='table') }}">
+<div class="panel-head"><h2>{{ icon('trophy') }} 总排名</h2><span class="subtle"><span data-score-metric="teamCount">{{ rows|length }}</span> 支队伍</span></div>
+{% set score_view = 'table' %}{% include '_rankings.html' %}
+</section><script src="{{ url_for('static', filename='scoreboard.js') }}" defer></script>
+{% endblock %}

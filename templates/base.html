@@ -1,0 +1,37 @@
+{% macro icon(name) -%}<i class="bi bi-{{ name }}" aria-hidden="true"></i>{%- endmacro %}
+{% macro csrf() -%}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{%- endmacro %}
+{% macro team_link() -%}{{ url_for('team.index') if g.user and g.user.role == 'team' else url_for('team.login') }}{%- endmacro %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}训练总览{% endblock %} · 界域 RangeLab</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='platform.css') }}">
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+<a class="skip" href="#main">跳至正文</a>
+<header class="mast">
+  <div class="wrap mast-row">
+    <a class="brand" href="{{ url_for('home') }}" aria-label="界域 RangeLab 首页"><span class="brand-mark">{{ icon('bounding-box-circles') }}</span><strong>界域</strong><span class="latin">RangeLab</span></a>
+    <nav class="main-nav" aria-label="主导航">
+      <a {% if request.endpoint=='home' %}aria-current="page"{% endif %} href="{{ url_for('home') }}">训练总览</a>
+      {% if g.user and g.user.role=='admin' %}<a {% if request.blueprint=='admin' %}aria-current="page"{% endif %} href="{{ url_for('admin.index') }}">发布管理</a>
+      {% else %}<a {% if request.blueprint in ['team','range1','clinic'] %}aria-current="page"{% endif %} href="{{ team_link() }}">队伍空间</a>{% endif %}
+      <a {% if request.endpoint=='scoreboard' %}aria-current="page"{% endif %} href="{{ url_for('scoreboard') }}">积分榜</a>
+    </nav>
+    <div class="identity">
+      {% if g.user %}<span class="identity-name">{{ icon('person-circle') }} {{ g.user.team_name or '管理员' }}</span><form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="quiet-link">退出</button></form>
+      {% else %}<a class="admin-link" href="{{ url_for('admin.login') }}">{{ icon('sliders') }}<span>管理员入口</span></a>{% endif %}
+    </div>
+  </div>
+</header>
+<main id="main" class="wrap content-wrap">
+  {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<div class="alert alert-{{ category }} notice" role="status">{{ message }}</div>{% endfor %}{% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="site-footer"><div class="wrap foot-row"><span><b>界域</b> &nbsp; RangeLab</span><span>Web 网络安全课堂实训平台</span></div></footer>
+</body></html>

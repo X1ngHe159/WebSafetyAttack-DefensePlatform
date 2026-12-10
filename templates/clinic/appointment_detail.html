@@ -1,0 +1,37 @@
+{% extends "clinic/base.html" %}
+{% block title %}预约详情{% endblock %}
+{% block content %}
+<section class="clinic-page-head">
+  <span class="clinic-eyebrow">APPOINTMENT</span>
+  <h1>预约详情</h1>
+  <p>预约编号 {{ appointment.id }}</p>
+</section>
+<div class="clinic-grid-2">
+  <section class="clinic-card">
+    <h2>就诊信息</h2>
+    <dl class="clinic-fields">
+      <dt>预约编号</dt><dd>{{ appointment.id }}</dd>
+      <dt>就诊人</dt><dd>{{ appointment.student_name }}（{{ appointment.student_no }}）</dd>
+      <dt>班级</dt><dd>{{ appointment.class_name }}</dd>
+      <dt>科室</dt><dd>{{ appointment.department }}</dd>
+      <dt>医生</dt><dd>{{ appointment.doctor }}</dd>
+      <dt>就诊时间</dt><dd>{{ appointment.scheduled_at }}</dd>
+      <dt>状态</dt><dd><span class="clinic-tag">{{ appointment.status }}</span></dd>
+      <dt>主诉</dt><dd>{{ appointment.chief_complaint }}</dd>
+    </dl>
+    <div class="clinic-note"><b>医生内部备注（仅门诊工作站可见）</b>{{ appointment.internal_note }}</div>
+    <div class="clinic-btn-row">
+      <a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.appointment_edit', appointment_id=appointment.id) }}">改约</a>
+      <a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.appointments') }}">返回我的预约</a>
+    </div>
+  </section>
+  <aside class="clinic-card">
+    <h2>就诊须知</h2>
+    <ul class="clinic-help-list">
+      <li>请提前 10 分钟到一楼前台签到。</li>
+      <li>携带校园卡与上次检查报告。</li>
+      <li>如需取消，请在就诊当天上午联系前台。</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}

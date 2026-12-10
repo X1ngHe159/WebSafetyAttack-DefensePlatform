@@ -1,0 +1,18 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import crumbs with context %}
+{% block title %}商家中心{% endblock %}
+{% block shop_content %}
+{{ crumbs('商家中心') }}
+<header class="shop-head"><h1>商家中心</h1><p>商城内入驻商家的公开店铺资料。经营者可使用店铺账号登录商家后台，查阅本店的合作档案与结算记录。</p>
+  <div class="shop-actions"><a class="btn btn-primary" href="{{ shop_url('range1.merchant_login') }}"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> 商家后台登录</a>
+    {% if g.shop_merchant %}<a class="btn btn-outline-secondary" href="{{ shop_url('range1.merchant_console') }}">进入商家后台</a>{% endif %}</div>
+</header>
+<section class="shop-box business-card" aria-labelledby="seller-list">
+  <div class="dossier-heading"><i class="bi bi-shop-window" aria-hidden="true"></i><div><span class="market-meta">平台入驻</span><h2 id="seller-list">入驻商家</h2></div></div>
+  <table class="shop-table">
+    <thead><tr><th>店铺名称</th><th>主营品类</th><th>店铺编号</th></tr></thead>
+    <tbody>{% for code, name, login, password, label in sellers %}<tr><td>{{ name }}</td><td>{{ label }}</td><td>SC-{{ code }}-01</td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="access-note"><i class="bi bi-lock" aria-hidden="true"></i> 供货合作档案仅对店铺经营者开放，请使用店铺账号登录商家后台查看。</p>
+</section>
+{% endblock %}

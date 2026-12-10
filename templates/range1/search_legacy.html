@@ -1,0 +1,26 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import crumbs with context %}
+{% block title %}旧版搜索{% endblock %}
+{% block shop_content %}
+{{ crumbs('历史记录 / 旧版搜索') }}
+<header class="shop-head"><h1>旧版搜索</h1><p>按关键字检索历史商品数据。</p></header>
+<section class="shop-box business-card" aria-labelledby="legacy-search">
+  <form method="get" action="{{ url_for('range1.search_legacy') }}" class="shop-file">
+    <input type="hidden" name="instance_id" value="{{ g.shop_instance.id }}">
+    <label class="shop-question" for="legacy-q">关键字</label>
+    <input id="legacy-q" class="form-control" type="text" name="q" maxlength="200" value="{{ query }}" placeholder="例如：折叠阅读灯">
+    <div class="shop-actions"><button class="btn btn-primary" type="submit">搜索</button>
+      <a class="btn btn-outline-secondary" href="{{ shop_url('range1.index') }}">返回商城首页</a></div>
+  </form>
+  {% if error %}
+  <div class="sql-echo" role="alert"><p><strong>接口异常</strong>：{{ error.message }}</p><pre>{{ error.sql }}</pre></div>
+  {% endif %}
+  {% if query and not error %}
+  <div class="catalog-head mt-3"><h2>搜索结果</h2><span>{{ rows|length }} 条记录</span></div>
+  {% if rows %}<table class="shop-table">
+    <thead><tr><th>编号</th><th>名称</th><th>分类</th><th>说明</th></tr></thead>
+    <tbody>{% for row in rows %}<tr><td>{{ row.id }}</td><td>{{ row.name }}</td><td>{{ row.category }}</td><td>{{ row.description }}</td></tr>{% endfor %}</tbody>
+  </table>{% else %}<p class="access-note">没有匹配的记录。</p>{% endif %}
+  {% elif not query %}<p class="access-note mt-3">输入关键字后查询。</p>{% endif %}
+</section>
+{% endblock %}

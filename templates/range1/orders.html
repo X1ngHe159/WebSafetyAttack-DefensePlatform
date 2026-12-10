@@ -1,0 +1,16 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import price, crumbs with context %}
+{% block title %}我的订单{% endblock %}
+{% block shop_content %}
+{{ crumbs('我的订单') }}
+<header class="shop-head"><h1>我的订单</h1><p>{{ g.user.team_name }} 在本实例下的购物订单。</p></header>
+<section class="shop-box business-card" aria-labelledby="order-list">
+  <div class="dossier-heading"><i class="bi bi-bag-check" aria-hidden="true"></i><div><span class="market-meta">会员订单</span><h2 id="order-list">订单列表</h2></div></div>
+  {% if orders %}
+  {% for order in orders %}
+  <div class="history-line"><div><strong>{{ order.product_name }}</strong><small>订单 #{{ order.id }} · {{ order.quantity }} 件 · {{ order.status }}</small></div>
+    <a href="{{ shop_url('range1.order', order_id=order.id) }}">查看订单详情</a></div>
+  {% endfor %}
+  {% else %}<p class="access-note mt-3">本实例还没有订单。</p>{% endif %}
+</section>
+{% endblock %}

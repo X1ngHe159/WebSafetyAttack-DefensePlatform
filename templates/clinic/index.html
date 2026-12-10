@@ -1,0 +1,57 @@
+{% extends "clinic/base.html" %}
+{% block title %}预约首页{% endblock %}
+{% block content %}
+<section class="clinic-page-head">
+  <span class="clinic-eyebrow">CLINIC APPOINTMENT</span>
+  <h1>{% if g.clinic_student %}{{ g.clinic_student.name }}，欢迎回来{% else %}校医院预约平台{% endif %}</h1>
+  <p>在这里预约门诊、查看检查报告，也可以先用预问诊了解就诊方向。</p>
+</section>
+
+<div class="clinic-grid">
+  {% for department, doctor, summary, time_range in departments %}
+  <article class="clinic-card">
+    <h3>{{ department }}</h3>
+    <p class="clinic-muted">{{ summary }}</p>
+    <p class="clinic-hint"><i class="bi bi-person-badge" aria-hidden="true"></i> {{ doctor }} · {{ time_range }}</p>
+  </article>
+  {% endfor %}
+</div>
+
+{% if g.clinic_student %}
+<div class="clinic-grid-2">
+  <section class="clinic-card">
+    <div class="clinic-card-head"><h2>下一次就诊</h2><a href="{{ clinic_url('clinic.appointments') }}">全部预约</a></div>
+    {% if next_appointment %}
+    <dl class="clinic-fields">
+      <dt>预约编号</dt><dd>{{ next_appointment.id }}</dd>
+      <dt>科室</dt><dd>{{ next_appointment.department }} · {{ next_appointment.doctor }}</dd>
+      <dt>时间</dt><dd>{{ next_appointment.scheduled_at }}</dd>
+      <dt>状态</dt><dd><span class="clinic-tag">{{ next_appointment.status }}</span></dd>
+    </dl>
+    <div class="clinic-btn-row"><a class="clinic-btn" href="{{ clinic_url('clinic.appointment_detail', appointment_id=next_appointment.id) }}">查看预约详情</a></div>
+    {% else %}
+    <div class="clinic-empty">暂时没有预约。到校医院一楼前台签到后即可就诊。</div>
+    {% endif %}
+  </section>
+  <section class="clinic-card">
+    <div class="clinic-card-head"><h2>我的报告</h2><a href="{{ clinic_url('clinic.reports') }}">全部报告</a></div>
+    {% if reports %}
+    <ul class="clinic-help-list">
+      {% for report in reports %}<li><a href="{{ clinic_url('clinic.report_detail', report_id=report.id) }}">{{ report.test_name }}</a> <span class="clinic-muted">· {{ report.conclusion }}</span></li>{% endfor %}
+    </ul>
+    {% else %}
+    <div class="clinic-empty">还没有检查报告。</div>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+
+<section class="clinic-card">
+  <div class="clinic-card-head"><h2>便捷服务</h2><span class="clinic-hint">服务时间 08:30 - 17:00</span></div>
+  <div class="clinic-btn-row">
+    <a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.appointments') }}"><i class="bi bi-calendar-check" aria-hidden="true"></i> 我的预约</a>
+    <a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.reports') }}"><i class="bi bi-file-medical" aria-hidden="true"></i> 我的报告</a>
+    <a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.ai_page') }}"><i class="bi bi-chat-square-text" aria-hidden="true"></i> 预问诊</a>
+  </div>
+</section>
+{% endblock %}

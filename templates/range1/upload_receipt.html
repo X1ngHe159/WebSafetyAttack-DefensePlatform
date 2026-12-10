@@ -1,0 +1,26 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import crumbs with context %}
+{% block title %}上传回执{% endblock %}
+{% block shop_content %}
+{{ crumbs('头像管理 / 上传回执') }}
+<header class="shop-head"><h1>上传回执</h1><p>{{ name }} 已保存。</p></header>
+<div class="case-layout">
+  <section class="shop-box business-card" aria-labelledby="receipt-title">
+    <div class="dossier-heading"><i class="bi bi-file-earmark-check" aria-hidden="true"></i><div><span class="market-meta">存证回执</span><h2 id="receipt-title">文件信息</h2></div></div>
+    <dl class="record-fields">
+      <div><dt>文件名</dt><dd>{{ name }}</dd></div>
+      <div><dt>文件大小</dt><dd>{{ size }} 字节</dd></div>
+      <div><dt>安全校验</dt><dd>{{ verdict }}</dd></div>
+      <div><dt>服务器保存路径</dt><dd><code>{{ stored }}</code></dd></div>
+    </dl>
+    <div class="shop-actions">
+      <a class="btn btn-outline-secondary" href="{{ url_for('range1.upload_file', instance_id=g.shop_instance.id, name=name) }}">读取回执内容</a>
+      <a class="btn btn-primary" href="{{ shop_url('range1.upload') }}">继续上传</a>
+    </div>
+  </section>
+  <aside class="shop-box private-folder" aria-labelledby="receipt-note">
+    <div class="dossier-heading"><i class="bi bi-hdd" aria-hidden="true"></i><div><span class="market-meta">回执说明</span><h2 id="receipt-note">回执读取</h2></div></div>
+    <p class="mt-3">如需再次核对本次上传，可凭保存路径读取回执内容。图片文件会以预览方式显示。</p>
+  </aside>
+</div>
+{% endblock %}

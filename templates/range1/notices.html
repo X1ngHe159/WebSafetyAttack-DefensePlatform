@@ -1,0 +1,15 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import crumbs with context %}
+{% block title %}消息通知{% endblock %}
+{% block shop_content %}
+{{ crumbs('消息通知') }}
+<header class="shop-head"><h1>消息通知</h1><p>京选集市的系统公告与经营通知。</p></header>
+<div class="shop-stack">
+{% for kind, title, body, time in shop_notices %}
+  <article class="shop-box notice-card">
+    <header class="notice-head"><span class="notice-chip">{{ kind }}</span><h2>{{ title }}</h2><time datetime="{{ time }}">{{ time }}</time></header>
+    <p>{{ body }}</p>
+  </article>
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% if rows is undefined %}{% set rows = ranked_teams() %}{% endif %}
+<div data-score-content data-team-count="{{ rows|length }}" data-solved-count="{{ rows|sum(attribute='solved') }}"
+     {% if score_view=='summary' %}data-running-count="{{ running_count }}"{% endif %}>
+  {% if score_view=='summary' %}
+    <ol class="leader-list">
+      {% for row in rows[:3] %}
+      <li><span class="position">{{ '%02d'|format(loop.index) }}</span><strong>{{ row.team_name }}</strong><span class="points">{{ row.score }} <small>分</small></span></li>
+      {% else %}<li class="subtle">暂无参赛队伍</li>{% endfor %}
+    </ol>
+  {% else %}
+    <div class="table-responsive">
+      <table class="data-table board-table">
+        <thead><tr><th scope="col">排名</th><th scope="col">队伍</th><th scope="col">已解出</th><th scope="col">得分</th></tr></thead>
+        <tbody id="rank-body">
+          {% for row in rows %}
+          <tr>
+            <td><span class="rank-num">{{ '%02d'|format(loop.index) }}</span></td>
+            <th scope="row">{{ row.team_name }}</th>
+            <td>{{ row.solved }} 项</td><td class="score-cell">{{ row.score }}</td>
+          </tr>
+          {% else %}<tr><td colspan="4">暂无参赛队伍</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</div>

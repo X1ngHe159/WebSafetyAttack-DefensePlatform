@@ -1,0 +1,14 @@
+{% extends 'base.html' %}{% block title %}提交 Flag{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('team.index') }}">队伍空间</a> / 提交 Flag</div>
+<div class="page-heading"><div><span class="eyebrow">FLAG SUBMISSION</span><h1 class="page-title">提交 Flag</h1><p class="subtle">选择领取 Flag 的实例，提交后立即查看结果。</p></div><span class="mini-score">本队得分 <b>{{ stats.score }}</b></span></div>
+<div class="dashboard-grid"><section class="panel form-panel">
+{% if feedback %}<div class="alert alert-{{ feedback.category }}" role="status">{{ feedback.message }}</div>{% endif %}
+{% if instances %}<form method="post">{{ csrf() }}<div class="form-field"><label for="instance">训练实例</label><select class="form-select" name="instance_id" id="instance" required>
+{% for row in instances %}<option value="{{ row.id }}" {% if row.id==selected_id %}selected{% endif %}>{{ row.title }} #{{ row.id }}{% if row.remaining_seconds is not none %}（剩余 {{ row.remaining_seconds|remain_text }}）{% endif %}</option>{% endfor %}</select></div>
+<div class="form-field"><label for="flag">Flag</label><input class="form-control mono" name="flag" id="flag" type="text" autocomplete="off" spellcheck="false" required placeholder="粘贴实例中领取的完整 Flag"></div>
+<button class="btn btn-primary" type="submit">{{ icon('flag') }} 提交判分</button>
+{% if selected_entry %}<a class="btn btn-outline-secondary" href="{{ selected_entry }}">{{ icon('arrow-left') }} 返回靶场实例</a>{% endif %}</form>
+{% else %}<div class="empty"><h3>暂无可提交的实例</h3><p>管理员发布实例后即可提交。</p><a href="{{ url_for('team.index') }}">返回队伍空间</a></div>{% endif %}
+</section><aside class="panel rule-panel"><h2>{{ icon('info-circle') }} 判分规则</h2><ul><li>每枚 Flag 首次答对加 10 分，重复提交计 0 分。</li><li>同一实例内连续错误 3 次时会收到警告，第 4 次扣 50 分。每队每个实例最多扣一次。</li><li>提交正确的 Flag 会清零该实例的连续错误次数。</li></ul></aside></div>
+{% endblock %}

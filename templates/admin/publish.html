@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% block title %}发布新实例{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('admin.index') }}">发布管理</a> / 发布新实例</div>
+<div class="page-heading"><div><span class="eyebrow">RANGE LIBRARY</span><h1 class="page-title">靶场库</h1><p class="subtle">选择场景与倒计时时长，发布后立即开始计时，到期自动关闭并结算。</p></div></div>
+<div class="library-grid">{% for row in ranges %}<article class="panel library-card"><span class="section-icon">{{ icon('shop' if row.status=='available' else 'lock') }}</span><h2>{{ row.title }}</h2><p class="subtle">{{ row.description }}</p>
+{% if row.status=='available' %}<form method="post">{{ csrf() }}<input type="hidden" name="range_id" value="{{ row.id }}">
+<fieldset class="duration-field"><legend>{{ icon('stopwatch') }} 倒计时时长（发布后立即开始）</legend>
+<div class="duration-presets">{% for minutes in presets %}<label><input type="radio" name="duration_minutes" value="{{ minutes }}" {% if minutes==default_minutes %}checked{% endif %}> {{ minutes }} 分钟</label>{% endfor %}
+<label><input type="radio" name="duration_minutes" value="custom"> 自定义</label></div>
+<input class="form-control" type="number" name="custom_minutes" min="1" max="10080" placeholder="自定义分钟数（1–10080）" aria-label="自定义分钟数">
+</fieldset><button class="btn btn-primary" type="submit">{{ icon('plus-lg') }} 发布实例并开始倒计时</button></form>{% else %}<span class="state closed">暂未开放</span>{% endif %}</article>{% endfor %}</div>
+{% endblock %}

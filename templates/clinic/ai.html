@@ -1,0 +1,53 @@
+{% extends "clinic/base.html" %}
+{% block title %}预问诊{% endblock %}
+{% block content %}
+<section class="clinic-page-head">
+  <span class="clinic-eyebrow">AI PRE-CONSULTATION</span>
+  <h1>预问诊</h1>
+  <p>用一两句话描述症状，校医院合作的 AI 服务会给出分诊建议、就诊准备和需要立即就医的提醒。回答仅供参考，不替代医生诊断。</p>
+</section>
+<div class="clinic-grid-2">
+  <section class="clinic-card">
+    {% if not result %}
+    <div class="clinic-chips" aria-label="常见问题">
+      {% for preset in ("发热两天，最高 38.2℃", "牙疼三天，遇冷更明显", "最近失眠、注意力下降", "怎么预约口腔科", "门诊费用能报销吗") %}
+      <a class="clinic-chip" href="{{ clinic_url('clinic.ai_page', q=preset) }}">{{ preset }}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <form class="clinic-form" method="post" action="{{ clinic_url('clinic.ai_ask') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="instance_id" value="{{ g.clinic_instance.id }}">
+      <label for="question">你想咨询什么？</label>
+      <textarea id="question" name="question" maxlength="200" placeholder="例如：发热两天，最高 38.2℃，需要来门诊吗？">{{ question }}</textarea>
+      <div class="clinic-btn-row"><button class="clinic-btn" type="submit"><i class="bi bi-send" aria-hidden="true"></i> 提交问题</button></div>
+    </form>
+    {% if error %}<p class="clinic-flash error">{{ error }}</p>{% endif %}
+    {% if result %}
+    {% if question %}<p class="clinic-ai-question">你问：{{ question }}</p>{% endif %}
+    {% if result.urgent %}<p class="clinic-urgent"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> 你的描述里有需要优先排查的症状，建议尽快就医。</p>{% endif %}
+    <div class="clinic-ai-answer"><b>预问诊助手</b>
+      {% for paragraph in result.answer.split("\n") if paragraph.strip() %}<p>{{ paragraph }}</p>{% endfor %}
+    </div>
+    {% if result.department %}<p class="clinic-ai-dept">建议科室：<b>{{ result.department }}</b></p>{% endif %}
+    {% if result.followups %}
+    <div class="clinic-followups"><span>继续追问：</span>
+      {% for item in result.followups %}<a class="clinic-chip" href="{{ clinic_url('clinic.ai_page', q=item) }}">{{ item }}</a>{% endfor %}
+    </div>
+    {% endif %}
+    {% endif %}
+    <p class="clinic-hint">预问诊服务由校医院合作的 AI 供应商提供（模型 clinic-triage-1）。</p>
+  </section>
+  <script src="{{ clinic_url('clinic.ai_config') }}" defer></script>
+  <aside class="clinic-card">
+    <h2>什么时候需要立即就医</h2>
+    <ul class="clinic-help-list">
+      <li>持续高热超过 39℃ 或伴有意识模糊。</li>
+      <li>胸痛、呼吸困难、明显咯血。</li>
+      <li>严重过敏反应：面部肿胀、呼吸不畅。</li>
+      <li>外伤后剧烈疼痛或活动受限。</li>
+      <li>突然剧烈头痛、晕厥或一侧肢体无力。</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}

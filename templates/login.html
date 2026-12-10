@@ -1,0 +1,18 @@
+{% extends 'base.html' %}{% set is_admin=role=='admin' %}
+{% block title %}{{ '管理员' if is_admin else '队伍' }}登录{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('home') }}">训练总览</a> / {{ '管理员' if is_admin else '队伍' }}登录</div>
+<div class="login-layout">
+  <section class="login-visual"><div></div><span class="hero-tag">RANGE LAB</span><h2>Web 安全训练场</h2></section>
+  <section class="login-form">
+    <span class="section-icon">{{ icon('sliders' if is_admin else 'people') }}</span>
+    <h1 class="page-title">{{ '管理员' if is_admin else '队伍' }}登录</h1>
+    <p class="subtle">{{ '登录后可以发布和关闭训练实例。' if is_admin else '使用课堂队伍账号，进入训练并提交 Flag。' }}</p>
+    <form method="post">{{ csrf() }}
+      <div class="form-field"><label for="username">账号</label><input class="form-control" id="username" name="username" maxlength="80" autocomplete="username" required value="{{ request.form.get('username','') }}"></div>
+      <div class="form-field"><label for="password">密码</label><input class="form-control" id="password" name="password" type="password" autocomplete="current-password" required></div>
+      <button class="btn btn-primary w-100" type="submit">登录{{ '管理端' if is_admin else '队伍空间' }}</button>
+    </form>
+    <a class="switch" href="{{ url_for('team.login' if is_admin else 'admin.login') }}">切换到{{ '队伍' if is_admin else '管理员' }}登录</a>
+  </section>
+</div>{% endblock %}

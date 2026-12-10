@@ -1,0 +1,24 @@
+{% extends "range1/base.html" %}
+{% from "range1/macros.html" import price, crumbs, flag_field with context %}
+{% block title %}订单 #{{ order.id }}{% endblock %}
+{% block shop_content %}
+{{ crumbs('我的订单 / 订单 #' ~ order.id) }}
+<header class="shop-head"><h1>订单 #{{ order.id }}</h1><p>{{ order.product_name }}</p></header>
+<div class="case-layout">
+  <section class="shop-box business-card" aria-labelledby="order-detail">
+    <div class="dossier-heading"><i class="bi bi-receipt" aria-hidden="true"></i><div><span class="market-meta">订单详情</span><h2 id="order-detail">{{ order.product_name }}</h2></div></div>
+    <dl class="record-fields">
+      <div><dt>订单编号</dt><dd>#{{ order.id }}</dd></div>
+      <div><dt>买家</dt><dd>{{ order.buyer_name }}</dd></div>
+      <div><dt>商品数量</dt><dd>{{ order.quantity }} 件</dd></div>
+      <div><dt>实付金额</dt><dd>{{ price(order.price_cents * order.quantity) }}</dd></div>
+      <div><dt>订单状态</dt><dd>{{ order.status }}</dd></div>
+    </dl>
+    {% if order.recipient_note %}
+    <div class="restricted-section"><h3>签收信息</h3>{{ flag_field('签收记录', order.recipient_note) }}</div>
+    {% else %}
+    <p class="access-note"><i class="bi bi-check2-circle" aria-hidden="true"></i> 由买家本人签收。</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

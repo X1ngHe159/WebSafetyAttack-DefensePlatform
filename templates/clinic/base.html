@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}预约首页{% endblock %} · 校医院预约平台</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='clinic.css') }}">
+</head>
+<body class="clinic-shell">
+<a class="clinic-skip" href="#clinic-main">跳到页面内容</a>
+<header class="clinic-head">
+  <div class="clinic-head-inner">
+    <a class="clinic-brand" href="{{ clinic_url('clinic.index') }}">
+      <span class="clinic-mark" aria-hidden="true">+</span>
+      <span><strong>校医院预约平台</strong><br><span class="clinic-sub">校园健康服务 · 门诊预约</span></span>
+    </a>
+    <nav class="clinic-nav" aria-label="主导航">
+      <a href="{{ clinic_url('clinic.index') }}">首页</a>
+      <a href="{{ clinic_url('clinic.appointments') }}">我的预约</a>
+      <a href="{{ clinic_url('clinic.reports') }}">我的报告</a>
+      <a href="{{ clinic_url('clinic.ai_page') }}">预问诊</a>
+      <a href="{{ clinic_url('clinic.help') }}">帮助</a>
+    </nav>
+    <div class="clinic-user">
+      {% if g.clinic_student %}<span><i class="bi bi-person-circle" aria-hidden="true"></i> {{ g.clinic_student.name }} · {{ g.clinic_student.student_no }}</span>{% endif %}
+      <a class="clinic-btn clinic-btn-ghost" href="{{ url_for('team.submit', instance_id=g.clinic_instance.id) }}"><i class="bi bi-flag" aria-hidden="true"></i> 提交 Flag</a>
+      <a class="clinic-btn clinic-btn-ghost" href="{{ url_for('team.index') }}">队伍空间</a>
+    </div>
+  </div>
+</header>
+{% if g.clinic_preview %}<div class="clinic-preview">当前为管理员只读预览，不会记录任何操作。</div>{% endif %}
+<main id="clinic-main" class="clinic-main">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}<div class="clinic-flashes">{% for category, message in messages %}<p class="clinic-flash {{ category }}">{{ message }}</p>{% endfor %}</div>{% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="clinic-foot">
+  <div class="clinic-main-inner">
+    <span>校医院预约平台 · 校园健康服务</span>
+    <span>{{ clinic_statement }}</span>
+  </div>
+</footer>
+</body>
+</html>

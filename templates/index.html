@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+{% block title %}训练总览{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-art" aria-hidden="true"></div>
+  <div class="hero-content">
+    <div class="hero-tag"><span class="tag-line"></span> WEB SECURITY LAB</div>
+    <h1>Web 安全训练场</h1>
+    <p>进入模拟商城，以普通消费者的身份浏览商品与商家。<br>从四个业务接口的真实缺陷中拿到 Flag，为队伍赢得积分。</p>
+    <div class="hero-actions">
+      {% if g.user and g.user.role=='admin' %}<a class="btn btn-mint" href="{{ url_for('admin.index') }}">{{ icon('sliders') }} 管理训练实例</a>
+      {% else %}<a class="btn btn-mint" href="{{ team_link() }}">{{ icon('box-arrow-in-right') }} 进入队伍空间</a>{% endif %}
+      <a class="btn btn-on-dark" href="{{ url_for('scoreboard') }}">{{ icon('trophy') }} 查看积分榜</a>
+    </div>
+  </div>
+</section>
+<section class="metrics" aria-label="课堂概况">
+{% for mark, label, val, unit, field in [('broadcast','进行中的实例',running_count,'个','runningCount'),('people','参赛队伍',rows|length,'支','teamCount'),('flag','累计得解',rows|sum(attribute='solved'),'次','solvedCount')] %}
+  <div class="metric"><span class="metric-icon">{{ icon(mark) }}</span><div><span class="metric-label">{{ label }}</span><div class="metric-value"><span data-score-metric="{{ field }}">{{ val }}</span><small>{{ unit }}</small></div></div></div>
+{% endfor %}
+</section>
+<div class="dashboard-grid">
+  <section class="panel scenario">
+    <div class="panel-head"><h2>{{ icon('layers') }} 训练场景</h2></div>
+    <div class="scenario-body"><div class="shop-tile">{{ icon('shop') }}</div><div><h3>京选集市</h3><p class="subtle mb-0">从商家主页、历史搜索、头像回执和订单详情里拿到 Flag。</p></div></div>
+    <div class="topic-chips"><span>弱口令</span><span>SQL 注入</span><span>文件上传</span><span>订单越权</span></div>
+    <div class="panel-end"><span>{{ icon('flag') }} 4 项挑战</span><span>每项 <b>10</b> 分</span></div>
+  </section>
+  <section class="panel" data-score-source="{{ url_for('scoreboard_live', view='summary') }}"><div class="panel-head"><h2>{{ icon('trophy') }} 队伍排名</h2><a href="{{ url_for('scoreboard') }}">完整榜单</a></div>
+    {% set score_view = 'summary' %}{% include '_rankings.html' %}
+    <p class="board-note">{{ icon('clock') }} <span data-score-status role="status">每秒更新</span> · 同分按首次得解顺序排列</p>
+  </section>
+</div>
+{% if g.user and g.user.role == 'admin' %}
+<section class="panel mb-3 knowledge" aria-label="知识讲解">
+  <div class="panel-head"><h2>{{ icon('journal-text') }} 知识讲解</h2><span class="subtle">仅管理员可见 · 供课堂复盘与讲解使用</span></div>
+  <p class="subtle">四个 Flag 分别藏在商城的四个业务接口缺陷里，均属数据泄露类：不执行命令、不写入 webshell。</p>
+  <div class="knowledge-grid">
+    {% for item in knowledge %}
+    <article class="knowledge-card">
+      <span class="eyebrow">{{ item.case_no }}</span>
+      <h3>{{ item.topic }} · {{ item.title }}</h3>
+      <p>{{ item.summary }}</p>
+      <p class="knowledge-path">攻击路径：{{ item.path }}</p>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+<script src="{{ url_for('static', filename='scoreboard.js') }}" defer></script>
+{% endblock %}
