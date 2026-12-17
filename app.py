@@ -47,12 +47,25 @@ def create_app(config=None):
     instance_dir = config.get("INSTANCE_PATH") or os.environ.get("WEB_RANGE_INSTANCE_PATH")
     if instance_dir:
         instance_dir = str(Path(instance_dir).resolve())
+    # 公网部署（反向代理/隧道）时，用环境变量补充受信任主机与 Secure Cookie：
+    #   WEB_RANGE_TRUSTED_HOSTS=.trycloudflare.com,example.com
+    #   WEB_RANGE_COOKIE_SECURE=1
+    # 默认仍只信任本机回环地址，本地运行保持 HTTP 可用。
+    trusted_hosts = ["127.0.0.1", "localhost"]
+    for host in os.environ.get("WEB_RANGE_TRUSTED_HOSTS", "").split(","):
+        host = host.strip().lower()
+        if host and host not in trusted_hosts:
+            trusted_hosts.append(host)
+    cookie_secure = os.environ.get("WEB_RANGE_COOKIE_SECURE", "").strip().lower() in {
+        "1", "true", "yes", "on"
+    }
     app = Flask(__name__, instance_path=instance_dir)
     app.config.from_mapping(
         SESSION_COOKIE_NAME="web_range_session",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        TRUSTED_HOSTS=["127.0.0.1", "localhost"],
+        SESSION_COOKIE_SECURE=cookie_secure,
+        TRUSTED_HOSTS=trusted_hosts,
         MAX_CONTENT_LENGTH=2 * 1024 * 1024,
     )
     app.config.update(config)

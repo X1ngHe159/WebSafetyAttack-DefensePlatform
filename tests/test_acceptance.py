@@ -18,6 +18,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from pathlib import Path
+from unittest import mock
 from urllib.error import URLError
 from urllib.parse import quote
 from urllib.request import ProxyHandler, build_opener
@@ -624,9 +625,39 @@ class PlatformTests(unittest.TestCase):
 
     def test_repo_ships_launcher_and_acceptance_scripts(self):
         for rel in ("启动平台.bat", "_launcher/launch.ps1", "requirements.txt",
+                    "公网部署.bat", "停止公网部署.bat",
+                    "_launcher/deploy_public.ps1", "_launcher/stop_public.ps1",
                     "acceptance/accept_live_shop.py", "acceptance/accept_live_clinic.py",
                     "docs/00-使用说明.md"):
             self.assertTrue((PROJECT / rel).is_file(), rel)
         readme = (PROJECT / "README.md").read_text(encoding="utf-8")
-        for keyword in ("启动平台.bat", "医生工作站", "acceptance"):
+        for keyword in ("启动平台.bat", "医生工作站", "acceptance", "公网部署.bat", "停止公网部署.bat"):
             self.assertIn(keyword, readme)
+
+    def test_public_deployment_environment_settings(self):
+        # 公网部署（隧道/反向代理）时通过环境变量放行外部主机并要求 Secure Cookie。
+        runtime = Path(tempfile.mkdtemp(prefix="web-range-public-"))
+        with mock.patch.dict(os.environ, {
+            "WEB_RANGE_TRUSTED_HOSTS": ".trycloudflare.com, Example.test ",
+            "WEB_RANGE_COOKIE_SECURE": "1",
+        }):
+            public = create_app({"TESTING": True, "INSTANCE_PATH": str(runtime)})
+        self.assertTrue(public.config["SESSION_COOKIE_SECURE"])
+        self.assertIn(".trycloudflare.com", public.config["TRUSTED_HOSTS"])
+        self.assertIn("example.test", public.config["TRUSTED_HOSTS"])
+        client = public.test_client()
+        self.assertEqual(client.get("/", headers={"Host": "demo-123.trycloudflare.com"}).status_code, 200)
+        self.assertEqual(client.get("/", headers={"Host": "example.test"}).status_code, 200)
+        self.assertEqual(client.get("/", headers={"Host": "evil.example.org"}).status_code, 400)
+
+        # 默认配置保持不变：只信任回环地址，Cookie 不强制 Secure，本地 HTTP 可用。
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("WEB_RANGE_TRUSTED_HOSTS", None)
+            os.environ.pop("WEB_RANGE_COOKIE_SECURE", None)
+            plain = create_app({"TESTING": True, "INSTANCE_PATH": str(runtime)})
+        self.assertFalse(plain.config["SESSION_COOKIE_SECURE"])
+        self.assertEqual(plain.config["TRUSTED_HOSTS"], ["127.0.0.1", "localhost"])
+        self.assertEqual(
+            plain.test_client().get("/", headers={"Host": "demo-123.trycloudflare.com"}).status_code,
+            400,
+        )

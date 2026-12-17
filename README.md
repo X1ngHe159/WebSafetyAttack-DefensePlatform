@@ -27,6 +27,15 @@ python -m venv .venv
 
 已激活虚拟环境时，启动命令是 `python app.py`。默认仅监听本机。5000 端口被占用时，可在同一 PowerShell 执行 `$env:PORT = '5055'`，重新运行并访问 [备用端口](http://127.0.0.1:5055/)。
 
+## 公网部署（可选）
+
+需要把平台临时开放给外网测试者时，双击工作区根目录（或交付包根目录）的 `公网部署.bat`（脚本本体 `_launcher/deploy_public.ps1`）。它会在后台启动本机服务，并依次尝试免账号的临时公网隧道 `srv.us` → `cloudflared` → `tunnelmole` → `serveo`，取最先可用的一个；控制台打印公网地址、管理员台与队伍入口，并把状态写入 `运行环境\public\deploy_state.json`。关闭该控制台窗口不影响公网访问；停止用 `停止公网部署.bat`（`_launcher/stop_public.ps1`），它会同时停止本次部署的平台服务。
+
+- 本机需保持开机联网；同一台机器继续使用 `srv.us` 密钥时公网地址不变，换网络/换机器/换隧道服务后地址会变化，重新双击 `公网部署.bat` 即可。
+- 部署脚本自动设置 `WEB_RANGE_TRUSTED_HOSTS`（追加放行隧道域名）与 `WEB_RANGE_COOKIE_SECURE=1`（HTTPS 下启用 Secure Cookie）；本机部署不设置这两个变量，仍只接受 `127.0.0.1`/`localhost`。
+- 可选隧道：`_launcher\deploy_public.ps1 -Provider srv.us|cloudflared|tunnelmole|serveo`（默认 `auto`）。本网络中 Cloudflare 免费隧道被限流（`429`），故默认使用 `srv.us`；`localhost.run` 限速严重、`serveo` 有警告页、`tunnelmole` 地址暴露本机公网 IP，只作兜底。
+- 平台含故意设计的漏洞与弱口令账号，只应给课堂测试者使用；演示结束请及时双击 `停止公网部署.bat`。
+
 ## 账号和入口
 
 | 角色 | 用户名 | 密码 | 页面 |
@@ -113,12 +122,13 @@ python -m venv .venv
 - 校医院靶场的就诊数据（学生、预约、检查报告、AI 账户与调用记录）同样每个实例一份，存放在 `instance/clinic/<实例号>.sqlite3`；四枚 Flag 分别写进他人预约的 `internal_note`、他人报告的 `reviewer_note`、AI 账户的 `audit_note`，以及 `instance/clinic_media/<实例号>/internal/lab-review.txt` 这份内部复核说明（报告附件接口可向上浏览到它）。第三方 AI 网关由 `blueprints/clinic_provider.py` 在本地模拟（`/ai-provider/v1/...`），不属于靶场页面，只按 Bearer 密钥返回数据。
 - `instance/platform.sqlite3` 保存比赛记录。`instance/runtime/` 下另有每实例的 Flag 明文副本，用于恢复赛场与测试核对，不在 Web 静态目录内，权限 0600。若要备份已经开始的比赛，先停服，再一起备份整个 `instance` 文件夹。源码 ZIP 在新电脑启动后会创建全新赛场，旧实例在管理员页显示为“已归档”，可查看结算或删除。
 - 管理员“发布管理”页可以看到全部实例（含已归档）；每个实例都有“删除实例”，页头有“清空历史实例”。删除会连同 Flag、提交、扣分、结算、`instance/shop/<实例号>.sqlite3`、`instance/clinic/<实例号>.sqlite3`、`clinic_media/`、`runtime/*.json`、`uploads/`、`shop_media/` 目录一起清理。
-- 在项目目录运行 `..\运行环境\.verify-venv\Scripts\python.exe -m unittest discover -s tests -v` 可复查，共 50 项测试（购物平台 30 项 + 校医院预约平台 20 项，含旧库旗点约束迁移回归、靶场编号归位回归、跨靶场归属拒绝、上传读取边界、最近搜索动态记录、医生角色与网关额度并发回归）。测试使用独立临时数据。结果见 [验收自查](验收自查.md)。
+- 在项目目录运行 `..\运行环境\.verify-venv\Scripts\python.exe -m unittest discover -s tests -v` 可复查，共 51 项测试（购物平台 30 项 + 校医院预约平台 20 项 + 公网部署环境变量 1 项，含旧库旗点约束迁移回归、靶场编号归位回归、跨靶场归属拒绝、上传读取边界、最近搜索动态记录、医生角色与网关额度并发回归）。测试使用独立临时数据。结果见 [验收自查](验收自查.md)。
 - 真实 HTTP 验收脚本在 `acceptance/`：`accept_live_shop.py`（57 项）与 `accept_live_clinic.py`（61 项），各自启动真实 Flask 服务并写入独立临时实例目录 `acceptance/accept-data-*/`，证据输出到 `acceptance/evidence/`。运行方式：进入 `acceptance` 目录，用 `..\运行环境\.verify-venv\Scripts\python.exe`（或交付包里的 `运行环境\.range-venv\Scripts\python.exe`）执行对应脚本。
 - 实例归属校验（NFR-03）：商城入口只接受 `range1_jd_shop` 的实例号，校医院入口只接受 `range2_clinic` 的实例号；跨靶场或不存在实例号一律 404，读路径不会在错误靶场里创建实例库。`/range1/upload/file` 的读取范围限定在本实例的 `uploads/<实例号>/` 与 `shop_media/<实例号>/` 内。
 - “最近搜索”下拉按“实例 + 队伍”记录在 `instance/shop/<实例号>.sqlite3` 的 `shop_search_history` 表里，点开搜索框即显示本队搜过的词并链接到旧接口；尚无记录时回退为四条示例词。
 - 校医院每实例的医生账号存在 `instance/clinic/<实例号>.sqlite3` 的 `clinic_doctors` 表（`D001`/`D002`/`D003`，随机初始口令）；发布、重启归档、删除实例都会连带处理。
 - 读路径不再执行建表/迁移：实例库以 `create=False` 打开，缺库直接按 404 处理；AI 网关额度扣减改为 `BEGIN IMMEDIATE` 的条件更新，并发请求不会超额；平台库连接由常驻 keeper + 线程复用 + 写锁管理，避免高并发下 SQLite WAL 连接归零竞态。
+- 公网部署（`_launcher/deploy_public.ps1`、`_launcher/stop_public.ps1`）：`WEB_RANGE_TRUSTED_HOSTS` 追加放行主机、`WEB_RANGE_COOKIE_SECURE=1` 在 HTTPS 下启用 Secure Cookie；两者缺省时与本机部署行为完全一致。`test_public_deployment_environment_settings` 覆盖这两个变量与 Host 校验。
 
 ## 与原提示词的偏差
 
@@ -139,6 +149,6 @@ Bootstrap 与图标的许可证位于 `static/vendor/`。平台首页插图位�
 - [`docs/02-第二靶场-实现提示词.md`](docs/02-第二靶场-实现提示词.md)：校医院靶场的需求说明。
 - [`docs/03-设计文档摘录.txt`](docs/03-设计文档摘录.txt)、[`docs/04-评审PPT摘录.txt`](docs/04-评审PPT摘录.txt)：设计说明书与评审 PPT 的文字摘录。
 - `docs/设计说明书/`、`docs/设计评审/`、`docs/需求与访谈/`、`docs/测试文档/`、`docs/顺序图/`、`docs/团队介绍/`：课程产出的文档、PPT、测试计划与顺序图（含演示视频）。
-- 仓库根目录同时带有 `启动平台.bat` 与 `_launcher/launch.ps1`（一键启动），`acceptance/` 为真实 HTTP 验收脚本与证据输出目录；离线依赖需在交付包的 `运行环境/wheels/`（仓库按 `运行环境/` 排除，不在版本库内）。
+- 仓库根目录同时带有 `启动平台.bat` / `公网部署.bat` / `停止公网部署.bat` 与 `_launcher/`（`launch.ps1` 一键启动，`deploy_public.ps1` / `stop_public.ps1` 公网隧道部署与停止），`acceptance/` 为真实 HTTP 验收脚本与证据输出目录；离线依赖与隧道密钥、日志在交付包的 `运行环境/`（仓库按 `运行环境/` 排除，不在版本库内）。
 
 本仓库不包含 `instance/`（比赛数据库、Flag 明文、会话密钥）、运行环境与任何备份；这些已被 `.gitignore` 排除。
