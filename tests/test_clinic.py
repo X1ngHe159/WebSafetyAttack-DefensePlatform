@@ -13,8 +13,8 @@ from pathlib import Path
 from tempfile import mkdtemp
 
 from app import create_app
-from clinic_data import (CLINIC_POINTS, INTERNAL_REVIEW_NAME, ai_answer, appointment_id,
-                         clinic_db_path, clinic_media_dir, list_doctors,
+from clinic_data import (AI_AUDIT_NOTE, CLINIC_POINTS, INTERNAL_REVIEW_NAME, ai_answer,
+                         appointment_id, clinic_db_path, clinic_media_dir, list_doctors,
                          migrate_clinic_databases, open_clinic_db, report_id)
 from db import RANGE_POINTS, close_instance, get_db, publish_instance, read_flag
 
@@ -159,28 +159,36 @@ class ClinicRangeTests(unittest.TestCase):
         self.assertEqual(other_page.status_code, 200)
         self.assertIn(self.flags["report_idor"], self.all_text(other_page))
 
-    # ---------- 5. 前端密钥泄露 ----------
+    # ---------- 5. 前端密钥泄露（第三枚 Flag 直接放在 window.CLINIC_AI_KEY） ----------
     def test_ai_key_is_leaked_in_frontend_script(self):
         self.login_team()
         response = self.clinic_page("/clinic/ai/config.js")
         self.assertEqual(response.status_code, 200)
         self.assertIn("javascript", response.headers["Content-Type"])
         self.assertEqual(response.headers.get("Cache-Control"), "no-store")
-        key = KEY_RE.search(self.all_text(response)).group(1)
+        text = self.all_text(response)
+        self.assertIn('window.CLINIC_AI_KEY = "%s";' % self.flags["ai_key_leak"], text)
+        key = KEY_RE.search(text).group(1)
+        self.assertEqual(key, self.flags["ai_key_leak"])  # 密钥就是第三枚 Flag 本身
         self.assertEqual(key, self.account_rows(self.instance)["api_key"])
         self.assertNotIn(key, self.all_text(self.clinic_page("/clinic/ai")))
+        self.assertNotIn("clinic_sk_", text)
 
-    # ---------- 6. 网关账户泄露 ----------
-    def test_provider_leaks_audit_note_by_bearer_key(self):
+    # ---------- 6. 网关账户（密钥即 Flag，账户信息不再重复出现 Flag） ----------
+    def test_provider_accepts_flag_as_key_without_repeating_it(self):
         key = self.api_key()
+        self.assertEqual(key, self.flags["ai_key_leak"])
         account = self.provider_get("/ai-provider/v1/account", key)
         self.assertEqual(account.status_code, 200)
         payload = account.get_json()
-        self.assertEqual(payload["audit_note"], self.flags["ai_key_leak"])
+        self.assertEqual(payload["audit_note"], AI_AUDIT_NOTE)
         self.assertEqual(payload["instance_id"], self.instance)
+        self.assertNotIn(self.flags["ai_key_leak"], json.dumps(payload, ensure_ascii=False))
         self.assertEqual(self.provider_get("/ai-provider/v1/account").status_code, 401)
-        self.assertEqual(self.provider_get("/ai-provider/v1/account",
-                                           "clinic_sk_%d_%s" % (self.instance, "0" * 32)).status_code, 401)
+        for invalid in ("clinic_sk_%d_%s" % (self.instance, "0" * 32),
+                        "flag{%s}" % ("0" * 32)):
+            self.assertEqual(
+                self.provider_get("/ai-provider/v1/account", invalid).status_code, 401)
 
     def test_provider_chat_records_usage_and_returns_answer(self):
         key = self.api_key()
@@ -202,15 +210,17 @@ class ClinicRangeTests(unittest.TestCase):
             second_flags = {point: read_flag(second, point) for point in CLINIC_POINTS}
         key_first = self.account_rows(self.instance)["api_key"]
         key_second = self.account_rows(second)["api_key"]
+        self.assertEqual(key_first, self.flags["ai_key_leak"])
+        self.assertEqual(key_second, second_flags["ai_key_leak"])
         first_account = self.provider_get("/ai-provider/v1/account", key_first).get_json()
         second_account = self.provider_get("/ai-provider/v1/account", key_second).get_json()
         self.assertEqual(first_account["instance_id"], self.instance)
         self.assertEqual(second_account["instance_id"], second)
-        self.assertEqual(first_account["audit_note"], self.flags["ai_key_leak"])
-        self.assertEqual(second_account["audit_note"], second_flags["ai_key_leak"])
-        # A 的密钥查不到 B 的账户；交换密钥只拿到各自的备注。
-        swapped = self.provider_get("/ai-provider/v1/account", key_second).get_json()
-        self.assertNotIn(self.flags["ai_key_leak"], json.dumps(swapped))
+        self.assertEqual(first_account["audit_note"], AI_AUDIT_NOTE)
+        self.assertEqual(second_account["audit_note"], AI_AUDIT_NOTE)
+        # A 的 Flag 只匹配 A 的账户，B 的账户数据里不会出现 A 的 Flag，反之亦然。
+        self.assertNotIn(second_flags["ai_key_leak"], json.dumps(first_account))
+        self.assertNotIn(self.flags["ai_key_leak"], json.dumps(second_account))
 
     # ---------- 8. 预问诊回答质量 ----------
     def test_ai_assistant_gives_structured_answers(self):
@@ -582,7 +592,7 @@ class ClinicRangeTests(unittest.TestCase):
         self.login_team()
         self.assertEqual(self.clinic_page("/clinic/").status_code, 404)
         self.assertFalse(db_path.exists())
-        key = "clinic_sk_%d_%s" % (self.instance, "0" * 32)
+        key = "flag{%s}" % ("0" * 32)
         response = self.client.get("/ai-provider/v1/account",
                                    headers={"Authorization": "Bearer " + key})
         self.assertEqual(response.status_code, 401)

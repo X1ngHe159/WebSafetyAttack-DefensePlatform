@@ -96,10 +96,10 @@ python -m venv .venv
 | --- | --- | --- |
 | 预约越权（读与写） | 我的预约 → 改地址栏里的预约编号 | `/clinic/appointments/<编号>` 只按编号与实例查询，不校验预约属于谁；改号可打开他人的预约详情，详情里的“医生内部备注”含第一枚 Flag。同一个页面还能进入“修改预约”，写操作同样不校验归属。 |
 | 报告越权 | 我的报告 → 改地址栏里的报告编号 | `/clinic/reports/<编号>` 同样不校验归属，他人的检查报告里“医生复核意见”含第二枚 Flag。 |
-| 前端密钥泄露 | 预问诊 → 浏览器开发者工具或直接访问 `/clinic/ai/config.js?instance_id=<编号>` | 预问诊页面用动态脚本下发调用 AI 网关的密钥 `clinic_sk_<实例号>_<32 位十六进制>`，下发文件禁止缓存。拿到密钥后访问网关 `GET /ai-provider/v1/account`，响应里的内部审计备注含第三枚 Flag。 |
+| 前端密钥泄露 | 预问诊 → 浏览器开发者工具或直接访问 `/clinic/ai/config.js?instance_id=<编号>` | 预问诊页面用动态脚本明文下发调用 AI 网关的密钥 `window.CLINIC_AI_KEY = "flag{…}"`，**第三枚 Flag 就是这个下发的密钥本身**，下发文件禁止缓存。拿到密钥后可直接提交，也可访问网关 `GET /ai-provider/v1/account` 验证（账户信息里不再重复出现 Flag）。 |
 | 报告附件目录浏览 | 我的报告 → 打开报告详情 → 点附件 `report-sample.txt`，再把地址里的文件名改成 `..` 或 `../internal/lab-review.txt` | 附件接口把请求里的文件名直接拼进报告附件目录，向上浏览即可看到检验科的内部复核说明，其中含第四枚 Flag。接口只允许在实例的媒体目录内浏览，越出目录返回 404。 |
 
-预问诊是一个带分诊能力的问答助手：覆盖发热、咳嗽、口腔、失眠焦虑、腹痛、头痛、皮疹、眼睛、挂号改约、医保费用、报告解读、用药、复诊证明、疫苗体检等 15 类常见问题，回答会给出建议科室、可执行步骤和继续追问；出现胸痛、呼吸困难、意识模糊等急症关键词时会提示立即就医。页面只展示问答结果，不显示剩余次数、额度或余额；AI 问答本身会消耗网关额度，但页面不暴露。第三方 AI 网关（`/ai-provider/...`）由本地模拟服务实现，只按 Bearer 密钥返回账户数据，密钥按实例签发，A 实例的密钥只能读 A 实例的账户。校医院就诊数据同样按实例隔离，存放在 `instance/clinic/<实例号>.sqlite3`；校医院预约平台占用预留的靶场二号位，旧库里被追加到 4 号的实例会在启动时自动归位。
+预问诊是一个带分诊能力的问答助手：覆盖发热、咳嗽、口腔、失眠焦虑、腹痛、头痛、皮疹、眼睛、挂号改约、医保费用、报告解读、用药、复诊证明、疫苗体检等 15 类常见问题，回答会给出建议科室、可执行步骤和继续追问；出现胸痛、呼吸困难、意识模糊等急症关键词时会提示立即就医。页面只展示问答结果，不显示剩余次数、额度或余额；AI 问答本身会消耗网关额度，但页面不暴露。第三方 AI 网关（`/ai-provider/...`）由本地模拟服务实现，只按 Bearer 密钥返回账户数据；第三枚 Flag 本身就是下发的网关密钥，按实例独立签发，A 实例的 Flag 只能读 A 实例的账户，账户信息里不再重复出现 Flag。校医院就诊数据同样按实例隔离，存放在 `instance/clinic/<实例号>.sqlite3`；校医院预约平台占用预留的靶场二号位，旧库里被追加到 4 号的实例会在启动时自动归位。
 
 ## 15 分钟课堂演示
 
@@ -119,7 +119,7 @@ python -m venv .venv
 - 每个实例的截止时间（`deadline`）在发布时以服务端时间为准写入数据库。任何请求都会检查到期实例并执行一次性结算：状态转为已关闭，本场排名快照写入 `instance_settlements` 与 `settlement_rows`，重复请求不会重复结算。
 - 每次发布独立生成四枚 128 位随机 Flag，并写进该实例的业务数据：`shop_secrets.secret`（注入题）、`shop_merchants.archive_secret`（弱口令题）、`shop_orders.recipient_note`（越权题）、`shop_media/<实例号>/AV-036.txt`（上传题）。**这些是真实缺陷接口必须能读到的明文**，这也是本轮改造有意接受的取舍。判分表、提交记录与 Flag 索引仍只存 SHA-256 摘要，账户口令使用 Werkzeug 哈希。
 - 商城的业务数据（店铺、商品、订单、评论、内部核验号）每个实例一份，存放在 `instance/shop/<实例号>.sqlite3`，与平台库分开。旧版搜索的注入只能读到当前实例自己的库，看不到其他实例的埋点数据；平台库 `instance/platform.sqlite3` 只放账号、实例、Flag 摘要、提交、扣分与结算。删除实例时该文件一并删除。
-- 校医院靶场的就诊数据（学生、预约、检查报告、AI 账户与调用记录）同样每个实例一份，存放在 `instance/clinic/<实例号>.sqlite3`；四枚 Flag 分别写进他人预约的 `internal_note`、他人报告的 `reviewer_note`、AI 账户的 `audit_note`，以及 `instance/clinic_media/<实例号>/internal/lab-review.txt` 这份内部复核说明（报告附件接口可向上浏览到它）。第三方 AI 网关由 `blueprints/clinic_provider.py` 在本地模拟（`/ai-provider/v1/...`），不属于靶场页面，只按 Bearer 密钥返回数据。
+- 校医院靶场的就诊数据（学生、预约、检查报告、AI 账户与调用记录）同样每个实例一份，存放在 `instance/clinic/<实例号>.sqlite3`；四枚 Flag 分别写进他人预约的 `internal_note`、他人报告的 `reviewer_note`、AI 账户的 `api_key`（即前端下发的 `window.CLINIC_AI_KEY`，第三枚 Flag 直接作为密钥明文下发，账户备注 `audit_note` 只保留不含 Flag 的通用审计文案），以及 `instance/clinic_media/<实例号>/internal/lab-review.txt` 这份内部复核说明（报告附件接口可向上浏览到它）。第三方 AI 网关由 `blueprints/clinic_provider.py` 在本地模拟（`/ai-provider/v1/...`），不属于靶场页面，只按 Bearer 密钥返回数据。
 - `instance/platform.sqlite3` 保存比赛记录。`instance/runtime/` 下另有每实例的 Flag 明文副本，用于恢复赛场与测试核对，不在 Web 静态目录内，权限 0600。若要备份已经开始的比赛，先停服，再一起备份整个 `instance` 文件夹。源码 ZIP 在新电脑启动后会创建全新赛场，旧实例在管理员页显示为“已归档”，可查看结算或删除。
 - 管理员“发布管理”页可以看到全部实例（含已归档）；每个实例都有“删除实例”，页头有“清空历史实例”。删除会连同 Flag、提交、扣分、结算、`instance/shop/<实例号>.sqlite3`、`instance/clinic/<实例号>.sqlite3`、`clinic_media/`、`runtime/*.json`、`uploads/`、`shop_media/` 目录一起清理。
 - 在项目目录运行 `..\运行环境\.verify-venv\Scripts\python.exe -m unittest discover -s tests -v` 可复查，共 51 项测试（购物平台 30 项 + 校医院预约平台 20 项 + 公网部署环境变量 1 项，含旧库旗点约束迁移回归、靶场编号归位回归、跨靶场归属拒绝、上传读取边界、最近搜索动态记录、医生角色与网关额度并发回归）。测试使用独立临时数据。结果见 [验收自查](验收自查.md)。
@@ -127,7 +127,7 @@ python -m venv .venv
 - 实例归属校验（NFR-03）：商城入口只接受 `range1_jd_shop` 的实例号，校医院入口只接受 `range2_clinic` 的实例号；跨靶场或不存在实例号一律 404，读路径不会在错误靶场里创建实例库。`/range1/upload/file` 的读取范围限定在本实例的 `uploads/<实例号>/` 与 `shop_media/<实例号>/` 内。
 - “最近搜索”下拉按“实例 + 队伍”记录在 `instance/shop/<实例号>.sqlite3` 的 `shop_search_history` 表里，点开搜索框即显示本队搜过的词并链接到旧接口；尚无记录时回退为四条示例词。
 - 校医院每实例的医生账号存在 `instance/clinic/<实例号>.sqlite3` 的 `clinic_doctors` 表（`D001`/`D002`/`D003`，随机初始口令）；发布、重启归档、删除实例都会连带处理。
-- 读路径不再执行建表/迁移：实例库以 `create=False` 打开，缺库直接按 404 处理；AI 网关额度扣减改为 `BEGIN IMMEDIATE` 的条件更新，并发请求不会超额；平台库连接由常驻 keeper + 线程复用 + 写锁管理，避免高并发下 SQLite WAL 连接归零竞态。
+- 读路径不再执行建表/迁移：实例库以 `create=False` 打开，缺库直接按 404 处理；AI 网关额度扣减改为 `BEGIN IMMEDIATE` 的条件更新，并发请求不会超额；平台库连接由常驻 keeper + 线程复用 + 写锁管理，避免高并发下 SQLite WAL 连接归零竞态。AI 网关只接受 `flag{…}` 形态的 Bearer 密钥，在属于校医院靶场的实例库中逐个匹配 `clinic_ai_accounts.api_key`（常量时间比较，只读不建库）；旧 `clinic_sk_` 格式的密钥一律 401。
 - 公网部署（`_launcher/deploy_public.ps1`、`_launcher/stop_public.ps1`）：`WEB_RANGE_TRUSTED_HOSTS` 追加放行主机、`WEB_RANGE_COOKIE_SECURE=1` 在 HTTPS 下启用 Secure Cookie；两者缺省时与本机部署行为完全一致。`test_public_deployment_environment_settings` 覆盖这两个变量与 Host 校验。
 
 ## 与原提示词的偏差

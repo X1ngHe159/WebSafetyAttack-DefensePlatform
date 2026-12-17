@@ -1,7 +1,7 @@
 """校医院预约平台（靶场二）的实例业务数据与埋点。
 
 每个实例一份独立数据库 instance/clinic/<实例号>.sqlite3，与平台库分开存放：
-平台库里只有判分摘要，Flag 以业务字段（医生备注、复核意见、AI 账户备注）以及
+平台库里只有判分摘要，Flag 以业务字段（医生备注、复核意见、AI 网关密钥）以及
 报告附件目录里的内部复核说明的形式落在本实例自己的数据里，仅由真实缺陷接口
 泄露，不另设回放入口。
 """
@@ -18,6 +18,9 @@ CLINIC_POINTS = ("appointment_tamper", "report_idor", "ai_key_leak", "report_fil
 # 报告附件由检验科归档：正文附件放在 attachments/，内部复核说明放在 internal/。
 REPORT_ATTACHMENT_NAME = "report-sample.txt"
 INTERNAL_REVIEW_NAME = "lab-review.txt"
+# 第三枚 Flag 直接作为前端下发的网关密钥（window.CLINIC_AI_KEY）与账户密钥；
+# 账户备注 audit_note 只保留不含 Flag 的通用审计文案。
+AI_AUDIT_NOTE = "内部审计：预问诊网关密钥随实例签发，仅限本实例调用；密钥已由校信息中心托管。"
 
 CLINIC_SCHEMA_VERSION = 2
 CLINIC_SCHEMA = """
@@ -446,11 +449,6 @@ def report_id(instance_id, index):
     return 7000 + instance_id * 10 + index
 
 
-def api_key(instance_id):
-    """AI 网关密钥：带实例号前缀，网关据此只认本实例的账户。"""
-    return "clinic_sk_%d_%s" % (instance_id, secrets.token_hex(16))
-
-
 def clinic_media_dir(instance_path, instance_id):
     """本实例的报告附件目录：attachments/ 放归档附件，internal/ 放内部复核说明。"""
     return Path(instance_path) / CLINIC_MEDIA_DIRNAME / str(instance_id)
@@ -587,7 +585,7 @@ def plant_instance(conn, instance_id, flags, instance_path):
             "INSERT OR REPLACE INTO clinic_ai_accounts"
             "(instance_id, api_key, credits_total, credits_used, audit_note)"
             " VALUES(?,?,?,?,?)",
-            (instance_id, api_key(instance_id), 50, 3, flags["ai_key_leak"]))
+            (instance_id, flags["ai_key_leak"], 50, 3, AI_AUDIT_NOTE))
         clinic.execute(
             "INSERT INTO clinic_ai_usage(instance_id, api_key, kind, amount)"
             " VALUES(?,?,?,?)",

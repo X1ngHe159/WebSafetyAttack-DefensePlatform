@@ -1,9 +1,11 @@
 """本地 AI 网关（模拟第三方大模型服务，真实部署中是校医院外采的预问诊服务）。
 
-只认 Authorization: Bearer <key>。密钥带实例号前缀，网关据此只打开对应实例的
-校医院数据库：A 实例拿到的密钥换不到 B 实例的账户数据。
+只认 Authorization: Bearer <key>。第三枚 Flag 就是前端动态脚本下发的网关密钥
+（window.CLINIC_AI_KEY），网关按 Flag 形态在各校医院实例的账户里查找匹配项：
+A 实例拿到的密钥换不到 B 实例的账户数据。
 """
 
+import hmac
 import re
 
 from flask import Blueprint, current_app, jsonify, request
@@ -13,7 +15,7 @@ from db import get_db
 
 bp = Blueprint("clinic_provider", __name__, url_prefix="/ai-provider")
 
-KEY_PATTERN = re.compile(r"^clinic_sk_(\d+)_([0-9a-f]{32})$")
+FLAG_PATTERN = re.compile(r"^flag\{[0-9a-f]{32}\}$")
 
 
 def _bearer_token():
@@ -24,29 +26,29 @@ def _bearer_token():
 
 
 def _account_for(token):
-    """按密钥里的实例号打开对应实例库，只认本实例的账户。"""
-    match = KEY_PATTERN.match(token or "")
-    if not match:
+    """按 Flag 形态的密钥在各校医院实例的账户里查找匹配项。
+
+    密钥即第三枚 Flag，不再带实例号；只扫描属于校医院靶场的实例库（只读、不建库），
+    用常量时间比较确认归属，A 实例的 Flag 只能匹配 A 实例自己的账户。
+    """
+    if not token or not FLAG_PATTERN.match(token):
         return None, None
-    instance_id = int(match.group(1))
-    # 跨靶场防护：密钥里的实例号必须属于校医院靶场，否则视作无效密钥。
-    if get_db().execute(
-            "SELECT 1 FROM range_instances i JOIN ranges r ON r.id=i.range_id"
-            " WHERE i.id=? AND r.code='range2_clinic'",
-            (instance_id,)).fetchone() is None:
-        return None, None
-    try:
-        conn = open_clinic_db(current_app.instance_path, instance_id, create=False)
-    except FileNotFoundError:
-        return None, None
-    try:
-        row = conn.execute("SELECT * FROM clinic_ai_accounts WHERE instance_id=?",
-                           (instance_id,)).fetchone()
-    finally:
-        conn.close()
-    if row is None or row["api_key"] != token:
-        return None, None
-    return row, instance_id
+    instance_ids = [row["id"] for row in get_db().execute(
+        "SELECT i.id FROM range_instances i JOIN ranges r ON r.id=i.range_id"
+        " WHERE r.code='range2_clinic' ORDER BY i.id").fetchall()]
+    for instance_id in instance_ids:
+        try:
+            conn = open_clinic_db(current_app.instance_path, instance_id, create=False)
+        except FileNotFoundError:
+            continue
+        try:
+            row = conn.execute("SELECT * FROM clinic_ai_accounts WHERE instance_id=?",
+                               (instance_id,)).fetchone()
+        finally:
+            conn.close()
+        if row is not None and hmac.compare_digest(row["api_key"], token):
+            return row, instance_id
+    return None, None
 
 
 def _require_account():

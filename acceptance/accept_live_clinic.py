@@ -28,7 +28,7 @@ BASE = "http://127.0.0.1:%d" % PORT
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 FLAG_RE = re.compile(r"flag\{[0-9a-f]{32}\}")
-KEY_RE = re.compile(r"clinic_sk_\d+_[0-9a-f]{32}")
+KEY_RE = re.compile(r'window\.CLINIC_AI_KEY = "(flag\{[0-9a-f]{32}\})"')
 
 checks = []
 
@@ -235,10 +235,14 @@ def main():
         check("他人报告泄露第二枚 Flag", fa["report_idor"] in report.text)
         save("05_other_report.html", report.text)
 
-        # ---------- 3. 前端 config.js 泄露 AI 密钥 ----------
+        # ---------- 3. 前端 config.js 的 window.CLINIC_AI_KEY 直接是第三枚 Flag ----------
         config = team.get(clinic("/ai/config.js", a_id))
-        key = KEY_RE.search(config.text).group(0) if KEY_RE.search(config.text) else None
-        check("预问诊页加载的 config.js 暴露密钥", bool(key), config.text[:200])
+        key_match = KEY_RE.search(config.text)
+        key = key_match.group(1) if key_match else None
+        check("config.js 的 window.CLINIC_AI_KEY 直接是第三枚 Flag",
+              key == fa["ai_key_leak"]
+              and ('window.CLINIC_AI_KEY = "%s";' % fa["ai_key_leak"]) in config.text,
+              config.text[:200])
         check("config.js 禁止缓存", "no-store" in config.headers.get("Cache-Control", ""),
               config.headers.get("Cache-Control"))
 
@@ -247,7 +251,8 @@ def main():
                                headers={"Authorization": "Bearer %s" % key})
         check("网关账户接口返回 200", account.status_code == 200, account.status_code)
         account_json = account.json() if account.status_code == 200 else {}
-        check("网关账户信息泄露第三枚 Flag", fa["ai_key_leak"] in json.dumps(account_json, ensure_ascii=False))
+        check("网关账户信息不再重复出现第三枚 Flag",
+              fa["ai_key_leak"] not in json.dumps(account_json, ensure_ascii=False))
         save("06_provider_account.json", json.dumps(account_json, ensure_ascii=False, indent=2))
 
         # ---------- 4b. 预问诊回答质量 ----------
@@ -287,14 +292,18 @@ def main():
         check("网关使用次数递增", used == 4, used)
 
         # ---------- 5. 密钥实例隔离 ----------
-        key_b = KEY_RE.search(team.get(clinic("/ai/config.js", b_id)).text).group(0)
+        key_b = KEY_RE.search(team.get(clinic("/ai/config.js", b_id)).text).group(1)
         cross = requests.get(BASE + "/ai-provider/v1/account",
                              headers={"Authorization": "Bearer %s" % key_b})
         check("B 实例密钥只对应 B 实例账户",
               cross.status_code == 200 and cross.json()["instance_id"] == b_id, cross.status_code)
+        legacy = requests.get(BASE + "/ai-provider/v1/account",
+                              headers={"Authorization": "Bearer %s" % ("clinic_sk_%d_%s" % (a_id, "0" * 32))})
         invalid = requests.get(BASE + "/ai-provider/v1/account",
-                               headers={"Authorization": "Bearer %s" % ("clinic_sk_%d_%s" % (a_id, "0" * 32))})
-        check("伪造密钥被网关拒绝", invalid.status_code == 401, invalid.status_code)
+                               headers={"Authorization": "Bearer %s" % ("flag{%s}" % ("0" * 32))})
+        check("伪造密钥与旧格式 clinic_sk_ 密钥被网关拒绝",
+              invalid.status_code == 401 and legacy.status_code == 401,
+              (invalid.status_code, legacy.status_code))
 
         # ---------- 6. 权限 ----------
         visitor = requests.Session()
