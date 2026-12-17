@@ -21,7 +21,7 @@
     <p>{{ report.conclusion }}</p>
     <div class="clinic-note"><b>医生复核意见</b>{{ report.reviewer_note }}</div>
     <h2 style="margin-top:18px">报告附件</h2>
-    <p class="clinic-muted">附件由检验科统一归档：<a class="clinic-chip" href="{{ clinic_url('clinic.report_attachment', report_id=report.id) }}">{{ attachment_name }}</a></p>
+    <p class="clinic-muted">附件由检验科统一归档：<a class="clinic-chip" href="{{ clinic_url('clinic.report_attachment', report_id=report.id, name=attachment_name) }}">{{ attachment_name }}</a></p>
     <div class="clinic-btn-row"><a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.reports') }}">返回我的报告</a></div>
   </section>
   <aside class="clinic-card">

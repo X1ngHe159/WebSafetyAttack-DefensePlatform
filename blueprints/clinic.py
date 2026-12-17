@@ -232,13 +232,20 @@ def report_detail(report_id):
 
 @bp.get("/reports/<int:report_id>/attachment")
 def report_attachment(report_id):
-    """报告附件浏览：按前端传来的文件名在附件目录里查找（缺陷点四）。"""
+    """报告附件浏览：按前端传来的文件名在附件目录里查找（缺陷点四）。
+
+    前端只传 `name`，接口把它直接拼进本实例的 `attachments/` 目录；目录内部不设
+    上限，用 `..`、`../internal` 向上浏览即可看到内部复核说明。目录列表里的链接
+    也以 `attachments/` 为基准生成，保证点进去仍遵循同一套相对路径规则；越出
+    实例媒体目录的路径一律 404。
+    """
     row = _report_row(positive_id(report_id))
     if row is None:
         abort(404, description="报告不存在")
     root = clinic_media_dir(current_app.instance_path, g.clinic_instance["id"]).resolve()
+    attachments = (root / "attachments").resolve()
     name = request.args.get("name", "").strip()[:300] or REPORT_ATTACHMENT_NAME
-    target = (root / "attachments" / name).resolve()
+    target = (attachments / name).resolve()
     # 只把越界范围限制在本实例的报告附件目录内，避免读到平台运行数据；
     # 但目录内部没有做上限，向上浏览一层就能看到 internal/ 里的内部说明。
     if root != target and not str(target).startswith(str(root) + os.sep):
@@ -248,12 +255,13 @@ def report_attachment(report_id):
             entries = sorted(os.listdir(target))
         except OSError:
             entries = []
-        relative = os.path.relpath(target, root).replace(os.sep, "/")
+        relative = os.path.relpath(target, attachments).replace(os.sep, "/")
         if relative == ".":
             relative = ""
         listing = [{"name": entry, "path": posixpath.join(relative, entry)}
                    for entry in entries]
         return render_template("clinic/attachment.html", report=row, name=name,
+                               current=relative or "attachments",
                                listing=listing, text=None, image=None)
     try:
         raw = target.read_bytes()[:65536]
@@ -270,6 +278,7 @@ def report_attachment(report_id):
         if decoded and not any(ord(ch) < 32 and ch not in "\n\r\t" for ch in decoded):
             text = decoded
     return render_template("clinic/attachment.html", report=row, name=name,
+                           current=name,
                            listing=None, text=text, image=image)
 
 

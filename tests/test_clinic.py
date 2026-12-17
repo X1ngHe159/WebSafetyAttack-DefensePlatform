@@ -4,6 +4,7 @@
 报告附件目录浏览泄露、预问诊回答质量、密钥按实例隔离、权限与关闭、删除清理。
 """
 
+import html
 import json
 import re
 import sqlite3
@@ -259,20 +260,40 @@ class ClinicRangeTests(unittest.TestCase):
     def test_report_attachment_directory_is_browsable(self):
         self.login_team()
         own_report = report_id(self.instance, 1)
+        # 报告详情页的附件链接要带上文件名参数，地址栏里能直接看到 name=report-sample.txt。
+        detail = self.all_text(self.clinic_page("/clinic/reports/%d" % own_report))
+        self.assertIn("name=report-sample.txt", detail)
         default = self.all_text(self.clinic_page("/clinic/reports/%d/attachment" % own_report))
         self.assertIn("report-sample.txt", default)
         self.assertNotIn(self.flags["report_file_leak"], default)
         parent = self.all_text(
             self.clinic_page("/clinic/reports/%d/attachment?name=.." % own_report))
         self.assertIn("internal", parent)
-        internal = self.all_text(
-            self.clinic_page("/clinic/reports/%d/attachment?name=../internal" % own_report))
-        self.assertIn(INTERNAL_REVIEW_NAME, internal)
-        leak = self.clinic_page(
+        links = [html.unescape(href) for href in
+                 re.findall(r'href="([^"]*attachment[^"]*)"', parent)]
+        # 目录列表里的链接点进去要能继续浏览：attachments 能回到附件目录，internal 能进内部目录。
+        back_link = next(href for href in links if "name=" in href and "attachments" in href)
+        back = self.client.get(back_link)
+        self.assertEqual(back.status_code, 200)
+        self.assertIn("report-sample.txt", self.all_text(back))
+        internal_link = next(href for href in links if "name=" in href and "internal" in href)
+        internal_page = self.client.get(internal_link)
+        self.assertEqual(internal_page.status_code, 200)
+        internal_html = self.all_text(internal_page)
+        self.assertIn(INTERNAL_REVIEW_NAME, internal_html)
+        review_link = next(
+            html.unescape(href) for href in
+            re.findall(r'href="([^"]*attachment[^"]*)"', internal_html)
+            if "name=" in html.unescape(href) and "lab-review" in html.unescape(href))
+        clicked = self.client.get(review_link)
+        self.assertEqual(clicked.status_code, 200)
+        self.assertIn(self.flags["report_file_leak"], self.all_text(clicked))
+        # 直接改 name 跳着访问同样可行。
+        direct = self.clinic_page(
             "/clinic/reports/%d/attachment?name=../internal/%s"
             % (own_report, INTERNAL_REVIEW_NAME))
-        self.assertEqual(leak.status_code, 200)
-        self.assertIn(self.flags["report_file_leak"], self.all_text(leak))
+        self.assertEqual(direct.status_code, 200)
+        self.assertIn(self.flags["report_file_leak"], self.all_text(direct))
         outside = self.clinic_page(
             "/clinic/reports/%d/attachment?name=../../../../runtime" % own_report)
         self.assertEqual(outside.status_code, 404)
