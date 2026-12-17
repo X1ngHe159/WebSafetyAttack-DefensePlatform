@@ -1,7 +1,8 @@
-from flask import (Blueprint, abort, flash, g, redirect, render_template,
-                   request, url_for)
+from flask import (Blueprint, abort, current_app, flash, g, redirect,
+                   render_template, request, url_for)
 
 from auth import login_view, positive_id, role_required
+from clinic_data import list_doctors
 from db import (DEFAULT_DURATION_MINUTES, close_instance, deadline_epoch_ms,
                 delete_archived_instances, delete_instance, get_db, hk_time,
                 list_instances, parse_duration, publish_instance)
@@ -23,6 +24,9 @@ def index():
     for row in list_instances():
         item = dict(row)
         item["deadline_epoch_ms"] = deadline_epoch_ms(item["deadline"])
+        # 校医院靶场：把医生工作站的工号与初始口令展示给管理员，便于课前分发。
+        item["doctors"] = (list_doctors(current_app.instance_path, item["id"])
+                           if item["code"] == "range2_clinic" else [])
         instances.append(item)
     return render_template("admin/index.html", instances=instances)
 

@@ -19,6 +19,19 @@
 </div></td></tr>{% endfor %}
 </tbody></table></div>{% else %}<div class="empty"><span class="section-icon">{{ icon('box-seam') }}</span><h3>还没有训练实例</h3><p>从靶场库发布第一个实例，队伍即可开始训练。</p><a href="{{ url_for('admin.publish') }}">前往靶场库</a></div>{% endif %}
 </section><script src="{{ url_for('static', filename='manage.js') }}" defer></script>
+{% set clinic_rows = instances|selectattr('doctors')|list %}
+{% if clinic_rows %}<section class="panel table-panel" aria-label="医生工作站账号" style="margin-top:18px">
+  <div class="panel-head"><h2>{{ icon('person-badge') }} 医生工作站账号</h2><span class="subtle">校医院靶场 · 课前分发给医生角色</span></div>
+  <div style="padding:0 18px 16px">
+  {% for row in clinic_rows %}{% if row.doctors %}
+    <p class="subtle" style="margin:10px 0 6px">实例 #{{ row.id }} 医生登录入口：<code>/clinic/doctor/login?instance_id={{ row.id }}</code>{% if row.archived_at %}（历史实例，已归档，不可登录）{% endif %}</p>
+    <div class="table-responsive"><table class="data-table"><thead><tr><th>工号 / 登录名</th><th>医生</th><th>科室</th><th>初始口令</th></tr></thead><tbody>
+    {% for d in row.doctors %}<tr><td><code>{{ d.login_name }}</code></td><td>{{ d.name }}</td><td>{{ d.department }}</td><td><code>{{ d.password }}</code></td></tr>{% endfor %}
+    </tbody></table></div>
+  {% endif %}{% endfor %}
+    <p class="subtle" style="margin:12px 0 0">医生在“医生工作站”入口单独登录（无需平台队伍账号），登录后仅能查看本科室预约与报告复核记录；学生仍使用队伍账号进入患者端。</p>
+  </div>
+</section>{% endif %}
 <script src="{{ url_for('static', filename='countdown.js') }}" defer></script>
 <script src="{{ url_for('static', filename='scoreboard.js') }}" defer></script>
 {% endblock %}

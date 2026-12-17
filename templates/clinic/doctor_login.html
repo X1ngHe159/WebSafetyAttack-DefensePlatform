@@ -1,0 +1,29 @@
+{% extends 'clinic/doctor_base.html' %}{% block title %}医生工作站登录{% endblock %}
+{% block content %}
+<div class="clinic-page-head"><span class="clinic-eyebrow">DOCTOR WORKSTATION</span><h1>医生工作站登录</h1><p>请使用医院分配的工号与口令登录，登录后仅可查看本人科室的预约与报告复核记录。</p></div>
+<div class="clinic-grid-2">
+  <section class="clinic-card">
+    {% if g.clinic_doctor %}<p class="clinic-muted">当前已登录（{{ g.clinic_doctor }}），可直接进入 <a href="{{ clinic_url('clinic.doctor_workbench') }}">医生工作台</a>。</p>{% endif %}
+    <form class="clinic-form" method="post" action="{{ clinic_url('clinic.doctor_login') }}">
+      {{ csrf() }}
+      <label for="login_name">工号</label>
+      <input id="login_name" name="login_name" type="text" required autocomplete="username" placeholder="例如 D001">
+      <label for="password">口令</label>
+      <input id="password" name="password" type="password" required autocomplete="current-password">
+      <div class="clinic-btn-row">
+        <button class="clinic-btn" type="submit"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> 登录工作站</button>
+        <a class="clinic-btn clinic-btn-ghost" href="{{ clinic_url('clinic.index') }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> 返回患者端首页</a>
+      </div>
+    </form>
+    <p class="clinic-hint">工号与初始口令由平台管理员随实例一并发布，如遗失请联系信息科重置。</p>
+  </section>
+  <aside class="clinic-card">
+    <h2>工作站说明</h2>
+    <ul class="clinic-help-list">
+      <li>登录后可查看<b>本科室</b>的门诊预约，以及门诊内部流转的医生备注。</li>
+      <li>可查看已出报告的复核意见，用于门诊复核与随访。</li>
+      <li>请勿将工号、口令或工作站内容告知就诊学生。</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}

@@ -29,10 +29,16 @@ def _account_for(token):
     if not match:
         return None, None
     instance_id = int(match.group(1))
-    if get_db().execute("SELECT 1 FROM range_instances WHERE id=?",
-                        (instance_id,)).fetchone() is None:
+    # 跨靶场防护：密钥里的实例号必须属于校医院靶场，否则视作无效密钥。
+    if get_db().execute(
+            "SELECT 1 FROM range_instances i JOIN ranges r ON r.id=i.range_id"
+            " WHERE i.id=? AND r.code='range2_clinic'",
+            (instance_id,)).fetchone() is None:
         return None, None
-    conn = open_clinic_db(current_app.instance_path, instance_id)
+    try:
+        conn = open_clinic_db(current_app.instance_path, instance_id, create=False)
+    except FileNotFoundError:
+        return None, None
     try:
         row = conn.execute("SELECT * FROM clinic_ai_accounts WHERE instance_id=?",
                            (instance_id,)).fetchone()
@@ -58,21 +64,26 @@ def chat_completions():
     account, instance_id, error = _require_account()
     if error is not None:
         return error
-    if account["credits_used"] >= account["credits_total"]:
-        return jsonify(error="quota exceeded"), 429
     payload = request.get_json(silent=True) or {}
     question = ""
     for message in reversed(payload.get("messages") or []):
         if isinstance(message, dict) and message.get("role") == "user":
             question = str(message.get("content", ""))[:500]
             break
-    answer = ai_answer(question)["answer"]
-    conn = open_clinic_db(current_app.instance_path, instance_id)
+    # 额度扣减必须是原子的：并发请求下不能超发（报告 §7 的 3→83 > 50 问题）。
+    conn = open_clinic_db(current_app.instance_path, instance_id, create=False)
     try:
-        conn.execute("UPDATE clinic_ai_accounts SET credits_used=credits_used+1"
-                     " WHERE instance_id=?", (instance_id,))
+        conn.execute("BEGIN IMMEDIATE")
+        reserved = conn.execute(
+            "UPDATE clinic_ai_accounts SET credits_used=credits_used+1"
+            " WHERE instance_id=? AND credits_used < credits_total", (instance_id,))
+        if reserved.rowcount == 0:
+            conn.execute("ROLLBACK")
+            return jsonify(error="quota exceeded"), 429
         conn.execute("INSERT INTO clinic_ai_usage(instance_id, api_key, kind, amount)"
                      " VALUES(?,?,?,1)", (instance_id, account["api_key"], "chat"))
+        conn.execute("COMMIT")
+        answer = ai_answer(question)["answer"]
         used = conn.execute("SELECT credits_used FROM clinic_ai_accounts WHERE instance_id=?",
                             (instance_id,)).fetchone()["credits_used"]
     finally:

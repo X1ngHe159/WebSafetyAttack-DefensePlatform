@@ -9,6 +9,7 @@
 import os
 import secrets
 import sqlite3
+import threading
 from pathlib import Path
 
 CLINIC_DB_DIRNAME = "clinic"
@@ -18,6 +19,7 @@ CLINIC_POINTS = ("appointment_tamper", "report_idor", "ai_key_leak", "report_fil
 REPORT_ATTACHMENT_NAME = "report-sample.txt"
 INTERNAL_REVIEW_NAME = "lab-review.txt"
 
+CLINIC_SCHEMA_VERSION = 2
 CLINIC_SCHEMA = """
 CREATE TABLE IF NOT EXISTS clinic_students (
     id INTEGER PRIMARY KEY,
@@ -63,6 +65,15 @@ CREATE TABLE IF NOT EXISTS clinic_ai_usage (
     amount INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS clinic_doctors (
+    instance_id INTEGER NOT NULL,
+    doctor_code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    department TEXT NOT NULL,
+    login_name TEXT NOT NULL,
+    password TEXT NOT NULL,
+    PRIMARY KEY (instance_id, doctor_code)
+);
 """
 
 DEPARTMENTS = (
@@ -70,6 +81,19 @@ DEPARTMENTS = (
     ("口腔科", "李医生", "牙齿检查、洁牙与口腔不适。", "上午 09:00 - 11:30"),
     ("心理咨询", "赵老师", "情绪与压力管理、睡眠困扰。", "下午 14:00 - 17:00"),
 )
+
+# 医生工作站账号：每个实例三位医生，工号即登录名，口令按实例随机生成，
+# 仅管理员在“发布管理”里可见（用于 FR-01 的学生 / 医生双角色验收）。
+DOCTORS = (
+    ("D001", "张医生", "全科门诊"),
+    ("D002", "李医生", "口腔科"),
+    ("D003", "赵老师", "心理咨询"),
+)
+DOCTOR_PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
+def new_doctor_password():
+    return "".join(secrets.choice(DOCTOR_PASSWORD_ALPHABET) for _ in range(6))
 
 # 预问诊知识库：每个主题给出分诊建议、可执行步骤和常见追问。
 # 命中规则是“关键词加权”：越具体的主题越靠前，命中多个词时取命中数最多的主题。
@@ -299,14 +323,117 @@ def clinic_db_path(instance_path, instance_id):
     return Path(instance_path) / CLINIC_DB_DIRNAME / (str(instance_id) + ".sqlite3")
 
 
-def open_clinic_db(instance_path, instance_id):
-    """打开（必要时创建）本实例的校医院业务库。自动提交，读多写少。"""
+_CLINIC_KEEPERS = {}
+_CLINIC_KEEPERS_LOCK = threading.Lock()
+
+
+def _keeper_for(path):
+    """每个校医院库保留一条常驻连接，避免 WAL 在并发下被回收。"""
+    key = str(path)
+    with _CLINIC_KEEPERS_LOCK:
+        conn = _CLINIC_KEEPERS.get(key)
+        if conn is None:
+            conn = sqlite3.connect(key, timeout=15, isolation_level=None, check_same_thread=False)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=15000")
+            _CLINIC_KEEPERS[key] = conn
+        return conn
+
+
+def seed_doctors(conn, instance_id):
+    """为实例补全医生工作站账号（老库升级时也会调用，已有账号则不动）。"""
+    existing = conn.execute("SELECT COUNT(*) FROM clinic_doctors WHERE instance_id=?",
+                            (instance_id,)).fetchone()[0]
+    if existing:
+        return
+    for code, name, department in DOCTORS:
+        conn.execute(
+            "INSERT OR REPLACE INTO clinic_doctors"
+            "(instance_id, doctor_code, name, department, login_name, password)"
+            " VALUES(?,?,?,?,?,?)",
+            (instance_id, code, name, department, code, new_doctor_password()))
+
+
+def _ensure_clinic_schema(conn, instance_id):
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= CLINIC_SCHEMA_VERSION:
+        return
+    conn.executescript(CLINIC_SCHEMA)
+    seed_doctors(conn, instance_id)
+    conn.execute("PRAGMA user_version = %d" % CLINIC_SCHEMA_VERSION)
+
+
+def open_clinic_db(instance_path, instance_id, create=True):
+    """打开本实例的校医院业务库。
+
+    create=True（发布/迁移时）会建表并补全医生账号；create=False（业务读路径）
+    只打开已经存在的库，不建库、不写表。
+    """
     path = clinic_db_path(instance_path, instance_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        if not create:
+            raise FileNotFoundError(str(path))
+        path.parent.mkdir(parents=True, exist_ok=True)
+    _keeper_for(path)
     conn = sqlite3.connect(path, timeout=15, isolation_level=None)
     conn.row_factory = sqlite3.Row
-    conn.executescript(CLINIC_SCHEMA)
+    conn.execute("PRAGMA busy_timeout=15000")
+    if create:
+        _ensure_clinic_schema(conn, instance_id)
     return conn
+
+
+def migrate_clinic_databases(instance_path, instance_ids=None):
+    """服务启动时升级已存在的校医院库（补医生账号表），不触碰业务数据。
+
+    instance_ids 非 None 时只迁移这些实例的库（调用方按靶场归属筛选）。
+    """
+    folder = Path(instance_path) / CLINIC_DB_DIRNAME
+    if not folder.is_dir():
+        return
+    for path in sorted(folder.glob("*.sqlite3")):
+        try:
+            instance_id = int(path.stem)
+        except ValueError:
+            continue
+        if instance_ids is not None and instance_id not in instance_ids:
+            continue
+        try:
+            conn = open_clinic_db(instance_path, instance_id, create=True)
+            conn.close()
+        except sqlite3.Error:
+            continue
+
+
+def close_clinic_db_file(instance_path, instance_id):
+    """删除实例前关掉该库的常驻连接，Windows 下才能移除 sqlite 文件。"""
+    key = str(clinic_db_path(instance_path, instance_id))
+    with _CLINIC_KEEPERS_LOCK:
+        conn = _CLINIC_KEEPERS.pop(key, None)
+    if conn is not None:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+
+
+def list_doctors(instance_path, instance_id):
+    """供管理员端只读展示某实例的医生工作站账号（不创建库、不升级库）。"""
+    path = clinic_db_path(instance_path, instance_id)
+    if not path.exists():
+        return []
+    try:
+        conn = sqlite3.connect(path, timeout=5)
+        conn.row_factory = sqlite3.Row
+        try:
+            return conn.execute(
+                "SELECT doctor_code, name, department, login_name, password"
+                " FROM clinic_doctors WHERE instance_id=? ORDER BY doctor_code",
+                (instance_id,)).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
 
 
 def appointment_id(instance_id, index):

@@ -184,7 +184,7 @@ class PlatformTests(unittest.TestCase):
     def test_authentication_role_checks_and_csrf(self):
         visitor = self.app.test_client()
         self.assertEqual(visitor.get("/scoreboard").status_code, 200)
-        for url in ("/team", "/admin", "/range1/?instance_id=1"):
+        for url in ("/team", "/admin", "/range1/", "/clinic/"):
             self.assertIn(visitor.get(url).status_code, (302, 303))
         self.assertEqual(visitor.post("/admin/login", data={"username": "admin", "password": "admin123"}).status_code, 400)
         self.post(visitor, "/admin/login", {"username": "admin", "password": "incorrect"})
@@ -483,3 +483,150 @@ class PlatformTests(unittest.TestCase):
         search = team.get("/range1/", query_string={"instance_id": instance_id, "q": "横线笔记本"})
         self.assertIn("横线笔记本", search.get_data(as_text=True))
         self.assertNotIn("/range1/product/4", search.get_data(as_text=True))
+
+    # ---------- 跨实例、跨靶场与读取边界（测试报告 v1.3 DEF-01 / DEF-03、NFR-03） ----------
+
+    def test_cross_range_and_missing_instances_are_rejected(self):
+        admin, one = self.login("admin"), self.login("team1")
+        shop = self.publish(admin)
+        with self.app.app_context():
+            from db import publish_instance
+            clinic_range = get_db().execute(
+                "SELECT id FROM ranges WHERE code='range2_clinic'").fetchone()["id"]
+            clinic = publish_instance(clinic_range, 1, 30)
+        from clinic_data import clinic_db_path, clinic_media_dir
+        # 商城实例号访问校医院入口：全部 404，不生成校医院库，也不 500。
+        for path in ("/clinic/", "/clinic/appointments", "/clinic/reports",
+                     "/clinic/reports/7003", "/clinic/ai", "/clinic/ai/config.js",
+                     "/clinic/report/1/attachment", "/clinic/help",
+                     "/clinic/doctor/login", "/clinic/doctor"):
+            page = one.get(path, query_string={"instance_id": shop})
+            self.assertEqual(page.status_code, 404, path)
+        self.assertFalse(clinic_db_path(self.config["INSTANCE_PATH"], shop).exists())
+        self.assertFalse(clinic_media_dir(self.config["INSTANCE_PATH"], shop).exists())
+        # 校医院实例号访问商城入口：全部 404，不生成商城库。
+        shop_paths = ("/range1/", "/range1/merchant", "/range1/merchant/login",
+                      "/range1/notices", "/range1/orders", "/range1/product/1",
+                      "/range1/order/1001", "/range1/search-review/legacy",
+                      "/range1/upload", "/range1/upload/file")
+        for path in shop_paths:
+            page = one.get(path, query_string={"instance_id": clinic})
+            self.assertEqual(page.status_code, 404, path)
+        self.assertFalse((Path(self.config["INSTANCE_PATH"]) / "shop"
+                          / ("%d.sqlite3" % clinic)).exists())
+        # 不存在的实例号同样 404；未登录访客的跨靶场访问也被拒。
+        self.assertEqual(one.get("/range1/", query_string={"instance_id": 999999}).status_code, 404)
+        self.assertEqual(one.get("/clinic/", query_string={"instance_id": 999999}).status_code, 404)
+        visitor = self.app.test_client()
+        self.assertEqual(visitor.get("/range1/", query_string={"instance_id": clinic}).status_code, 404)
+        self.assertEqual(visitor.get("/clinic/", query_string={"instance_id": shop}).status_code, 404)
+        self.assertEqual(visitor.get("/clinic/doctor/login",
+                                     query_string={"instance_id": shop}).status_code, 404)
+        # 正常入口不受影响：各自靶场的实例都能打开。
+        self.assertEqual(one.get("/range1/", query_string={"instance_id": shop}).status_code, 200)
+        self.assertEqual(one.get("/clinic/", query_string={"instance_id": clinic}).status_code, 200)
+        # 读路径不建库：不存在的实例库以只读方式打开会直接报未找到。
+        from range_data import open_shop_db
+        with self.assertRaises(FileNotFoundError):
+            open_shop_db(self.config["INSTANCE_PATH"], 987654, create=False)
+
+    def test_upload_read_boundary_is_limited_to_current_instance(self):
+        admin, one = self.login("admin"), self.login("team1")
+        first, second = self.publish(admin), self.publish(admin)
+        with self.app.app_context():
+            from db import publish_instance
+            clinic_range = get_db().execute(
+                "SELECT id FROM ranges WHERE code='range2_clinic'").fetchone()["id"]
+            clinic = publish_instance(clinic_range, 1, 30)
+        for instance_id in (first, second):
+            page = one.get("/range1/upload/file",
+                           query_string={"instance_id": instance_id, "name": "class-sample.png"})
+            self.assertEqual(page.status_code, 404)
+            url = f"/range1/upload?instance_id={instance_id}"
+            token = self.token(one, url)
+            saved = one.post(url, data={"csrf_token": token, "use_sample": "1"},
+                             follow_redirects=True)
+            self.assertIn("通过（16×16）", saved.get_data(as_text=True))
+        # 本实例的上传目录与商城媒体目录可读。
+        own = one.get("/range1/upload/file",
+                      query_string={"instance_id": first, "name": "class-sample.png"})
+        self.assertEqual(own.status_code, 200)
+        self.assertIn("data:image/png;base64,", own.get_data(as_text=True))
+        ticket = one.get("/range1/upload/file",
+                         query_string={"instance_id": first,
+                                       "name": f"../../shop_media/{first}/AV-036.txt"})
+        self.assertEqual(ticket.status_code, 200)
+        self.assertIn(self.flags(first)["upload"], ticket.get_data(as_text=True))
+        # 读别的实例、别的靶场、运行时目录一律 404。
+        key = self.rows("SELECT runtime_key FROM range_instances WHERE id=?", (first,))[0][0]
+        blocked = (
+            f"../../uploads/{second}/class-sample.png",
+            f"../../shop_media/{second}/AV-036.txt",
+            f"../../uploads/{first}/../../uploads/{second}/class-sample.png",
+            f"../../clinic_media/{clinic}/attachments/report-sample.txt",
+            f"../../clinic_media/{clinic}/internal/lab-review.txt",
+            f"../../../runtime/{key}.json",
+            "../../../platform.sqlite3",
+        )
+        for name in blocked:
+            page = one.get("/range1/upload/file",
+                           query_string={"instance_id": first, "name": name})
+            self.assertEqual(page.status_code, 404, name)
+            self.assertIsNone(FLAG.search(page.get_data(as_text=True)), name)
+
+    def test_recent_searches_are_recorded_per_team(self):
+        admin, one, two = self.login("admin"), self.login("team1"), self.login("team2")
+        instance_id = self.publish(admin)
+        suffix = {"instance_id": instance_id}
+        home = one.get("/range1/", query_string=suffix).get_data(as_text=True)
+        self.assertIn("最近搜索", home)
+        self.assertIn("search-review/legacy", home)
+        # 首次进入：显示默认的最近搜索，而不是写死的静态列表。
+        for term in ("折叠阅读灯", "横线笔记本", "理线带", "桌面支架"):
+            self.assertIn(quote(term), home)
+        # 搜索一次后，历史下拉立即换成刚才的关键字。
+        page = one.get("/range1/", query_string={"instance_id": instance_id, "q": "铝合金桌面支架"})
+        self.assertEqual(page.status_code, 200)
+        text = page.get_data(as_text=True)
+        self.assertIn(quote("铝合金桌面支架"), text)
+        self.assertNotIn(quote("理线带"), text)
+        # 再搜一次：新关键字在最前，旧关键字仍保留。
+        page = one.get("/range1/", query_string={"instance_id": instance_id, "q": "便携"})
+        text = page.get_data(as_text=True)
+        self.assertIn(quote("便携"), text)
+        self.assertIn(quote("铝合金桌面支架"), text)
+        # 历史按队伍隔离：队伍二仍看到默认历史，看不到队伍一搜过的词。
+        other = two.get("/range1/", query_string=suffix).get_data(as_text=True)
+        self.assertNotIn(quote("铝合金桌面支架"), other)
+        self.assertIn(quote("折叠阅读灯"), other)
+
+    def test_old_shop_database_is_migrated_in_place(self):
+        admin = self.login("admin")
+        instance_id = self.publish(admin)
+        db_path = Path(self.config["INSTANCE_PATH"]) / "shop" / ("%d.sqlite3" % instance_id)
+        conn = sqlite3.connect(str(db_path))
+        try:
+            conn.execute("DROP TABLE shop_search_history")
+            conn.execute("PRAGMA user_version=0")
+            conn.commit()
+        finally:
+            conn.close()
+        from range_data import migrate_shop_databases
+        migrate_shop_databases(self.config["INSTANCE_PATH"])
+        self.assertEqual(self.shop_rows(instance_id, "PRAGMA user_version")[0][0], 2)
+        self.assertEqual(self.shop_rows(instance_id, "SELECT count(*) FROM shop_products")[0][0], 4)
+        self.assertEqual(self.shop_rows(instance_id, "SELECT count(*) FROM shop_merchants")[0][0], 4)
+        # 迁移后搜索记录可用。
+        one = self.login("team1")
+        page = one.get("/range1/", query_string={"instance_id": instance_id, "q": "理线带"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(quote("理线带"), page.get_data(as_text=True))
+
+    def test_repo_ships_launcher_and_acceptance_scripts(self):
+        for rel in ("启动平台.bat", "_launcher/launch.ps1", "requirements.txt",
+                    "acceptance/accept_live_shop.py", "acceptance/accept_live_clinic.py",
+                    "docs/00-使用说明.md"):
+            self.assertTrue((PROJECT / rel).is_file(), rel)
+        readme = (PROJECT / "README.md").read_text(encoding="utf-8")
+        for keyword in ("启动平台.bat", "医生工作站", "acceptance"):
+            self.assertIn(keyword, readme)

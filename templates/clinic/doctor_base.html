@@ -1,0 +1,38 @@
+{% from 'base.html' import csrf %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}医生工作站{% endblock %} · 校医院预约平台</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='clinic.css') }}">
+</head>
+<body class="clinic-shell">
+<a class="clinic-skip" href="#clinic-main">跳到页面内容</a>
+<header class="clinic-head">
+  <div class="clinic-head-inner">
+    <a class="clinic-brand" href="{{ clinic_url('clinic.doctor_workbench') if g.clinic_doctor else clinic_url('clinic.doctor_login') }}">
+      <span class="clinic-mark" aria-hidden="true">+</span>
+      <span><strong>校医院预约平台</strong><br><span class="clinic-sub">医生工作站 · 门诊预约与报告复核</span></span>
+    </a>
+    <div class="clinic-user">
+      {% if g.clinic_doctor and doctor is defined %}<span><i class="bi bi-person-badge" aria-hidden="true"></i> {{ doctor.name }} · {{ doctor.department }}（{{ doctor.doctor_code }}）</span>{% endif %}
+      {% if g.clinic_doctor %}<form method="post" action="{{ clinic_url('clinic.doctor_logout') }}">{{ csrf() }}<button class="clinic-btn clinic-btn-ghost" type="submit"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> 退出工作站</button></form>{% endif %}
+    </div>
+  </div>
+</header>
+<main id="clinic-main" class="clinic-main">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}<div class="clinic-flashes">{% for category, message in messages %}<p class="clinic-flash {{ category }}">{{ message }}</p>{% endfor %}</div>{% endif %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="clinic-foot">
+  <div class="clinic-main-inner">
+    <span>校医院预约平台 · 医生工作站</span>
+    <span>{{ clinic_statement }}</span>
+  </div>
+</footer>
+</body>
+</html>

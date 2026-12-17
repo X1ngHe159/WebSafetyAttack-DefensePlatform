@@ -39,7 +39,7 @@
 <footer class="clinic-foot">
   <div class="clinic-main-inner">
     <span>校医院预约平台 · 校园健康服务</span>
-    <span>{{ clinic_statement }}</span>
+    <span>{{ clinic_statement }}{% if not g.clinic_preview %} · <a href="{{ clinic_url('clinic.doctor_login') }}">医生工作站</a>{% endif %}</span>
   </div>
 </footer>
 </body>

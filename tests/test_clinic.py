@@ -8,12 +8,14 @@ import json
 import re
 import sqlite3
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import mkdtemp
 
 from app import create_app
 from clinic_data import (CLINIC_POINTS, INTERNAL_REVIEW_NAME, ai_answer, appointment_id,
-                         clinic_db_path, clinic_media_dir, open_clinic_db, report_id)
+                         clinic_db_path, clinic_media_dir, list_doctors,
+                         migrate_clinic_databases, open_clinic_db, report_id)
 from db import RANGE_POINTS, close_instance, get_db, publish_instance, read_flag
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([0-9a-f]+)"')
@@ -410,6 +412,214 @@ class ClinicRangeTests(unittest.TestCase):
                                          "password": "admin123"})
         publish = self.all_text(admin.get("/admin/publish"))
         self.assertLess(publish.index("校医院"), publish.index("靶场三号"))
+
+    # ---------- 13. 跨靶场 / 跨实例访问被拒绝（NFR-03、DEF-03） ----------
+
+    def test_cross_range_and_cross_instance_requests_are_rejected(self):
+        with self.app.app_context():
+            shop_range_id = get_db().execute(
+                "SELECT id FROM ranges WHERE code='range1_jd_shop'").fetchone()["id"]
+            shop = publish_instance(shop_range_id, 1, 30)
+        self.login_team()
+        # 校医院实例号访问商城入口 → 404。
+        shop_paths = ("/range1/", "/range1/merchant", "/range1/merchant/login",
+                      "/range1/notices", "/range1/orders", "/range1/product/1",
+                      "/range1/order/1001", "/range1/search-review/legacy",
+                      "/range1/upload", "/range1/upload/file")
+        for path in shop_paths:
+            response = self.client.get(path, query_string={"instance_id": self.instance})
+            self.assertEqual(response.status_code, 404, path)
+        # 商城实例号访问校医院入口 → 404，且不生成校医院库/媒体。
+        clinic_paths = ("/clinic/", "/clinic/appointments", "/clinic/reports",
+                        "/clinic/reports/7003", "/clinic/ai", "/clinic/ai/config.js",
+                        "/clinic/report/1/attachment", "/clinic/help",
+                        "/clinic/doctor/login", "/clinic/doctor")
+        for path in clinic_paths:
+            response = self.client.get(path, query_string={"instance_id": shop})
+            self.assertEqual(response.status_code, 404, path)
+        self.assertFalse(clinic_db_path(self.runtime, shop).exists())
+        self.assertFalse((self.runtime / "shop" / ("%d.sqlite3" % self.instance)).exists())
+        self.assertEqual(self.clinic_page("/clinic/", instance=999999).status_code, 404)
+        # 未登录访客的跨靶场访问同样被拒，正常入口仍跳登录页。
+        visitor = self.app.test_client()
+        self.assertEqual(visitor.get("/clinic/", query_string={"instance_id": shop}).status_code, 404)
+        self.assertEqual(visitor.get("/range1/", query_string={"instance_id": self.instance}).status_code, 404)
+        self.assertIn(visitor.get("/clinic/").status_code, (302, 303))
+        self.assertEqual(self.clinic_page("/clinic/").status_code, 200)
+        self.assertEqual(self.client.get("/range1/", query_string={"instance_id": shop}).status_code, 200)
+
+    # ---------- 14. 医生工作站（FR-01 双角色） ----------
+
+    def doctor_login(self, client, instance, login_name, password):
+        page = client.get("/clinic/doctor/login", query_string={"instance_id": instance})
+        self.assertEqual(page.status_code, 200)
+        token = CSRF_RE.search(self.all_text(page)).group(1)
+        return client.post("/clinic/doctor/login", query_string={"instance_id": instance},
+                           data={"login_name": login_name, "password": password,
+                                 "csrf_token": token})
+
+    def test_doctor_workstation_role_and_department_isolation(self):
+        rows = list_doctors(self.runtime, self.instance)
+        self.assertEqual({row["doctor_code"] for row in rows}, {"D001", "D002", "D003"})
+        self.assertEqual({row["department"] for row in rows},
+                         {"全科门诊", "口腔科", "心理咨询"})
+        zhang = [row for row in rows if row["doctor_code"] == "D001"][0]
+        zhao = [row for row in rows if row["doctor_code"] == "D003"][0]
+        # 管理端训练总览展示医生工作站入口与账号口令，便于课前分发。
+        admin = self.app.test_client()
+        self.login_admin(admin)
+        dashboard = self.all_text(admin.get("/admin"))
+        self.assertIn("医生工作站账号", dashboard)
+        self.assertIn("/clinic/doctor/login?instance_id=%d" % self.instance, dashboard)
+        for row in rows:
+            self.assertIn(row["login_name"], dashboard)
+            self.assertIn(row["password"], dashboard)
+        # 学生端页面不暴露医生口令。
+        self.login_team()
+        for path in ("/clinic/", "/clinic/appointments", "/clinic/reports", "/clinic/help",
+                     "/clinic/ai"):
+            text = self.all_text(self.clinic_page(path))
+            for row in rows:
+                self.assertNotIn(row["password"], text, path)
+        self.assertIn("医生工作站", self.all_text(self.clinic_page("/clinic/")))
+        # 未登录平台也能打开医生工作站登录入口（默认指向最近一个校医院实例）。
+        visitor = self.app.test_client()
+        page = visitor.get("/clinic/doctor/login", follow_redirects=True)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("医生工作站登录", self.all_text(page))
+        self.assertIn(visitor.get("/clinic/doctor",
+                                  query_string={"instance_id": self.instance}).status_code,
+                      (302, 303))
+        # 管理员预览不允许进医生工作台。
+        self.assertEqual(admin.get("/clinic/doctor",
+                                   query_string={"instance_id": self.instance}).status_code, 403)
+        # 错误口令被拒。
+        client = self.app.test_client()
+        bad = self.doctor_login(client, self.instance, "D001", "wrong-password")
+        self.assertEqual(bad.status_code, 200)
+        self.assertIn("工号或口令不正确", self.all_text(bad))
+        # 张医生（全科门诊）登录：只看到全科门诊预约，看不到心理咨询的周岚记录。
+        ok = self.doctor_login(client, self.instance, zhang["login_name"], zhang["password"])
+        self.assertIn(ok.status_code, (302, 303))
+        self.assertIn("instance_id=%d" % self.instance, ok.headers["Location"])
+        bench = client.get(ok.headers["Location"])
+        self.assertEqual(bench.status_code, 200)
+        text = self.all_text(bench)
+        self.assertIn("张医生", text)
+        self.assertIn("全科门诊", text)
+        self.assertIn("江晚", text)
+        # 本科室预约里看不到心理咨询的周岚记录，也看不到预约内部备注埋点。
+        appointment_part = text.partition("报告复核记录")[0]
+        self.assertNotIn("周岚", appointment_part)
+        self.assertNotIn(self.flags["appointment_tamper"], text)
+        # 赵老师（心理咨询）登录：能看到周岚预约的内部备注（含预约越权埋点）与报告复核意见。
+        zhao_client = self.app.test_client()
+        ok = self.doctor_login(zhao_client, self.instance, zhao["login_name"], zhao["password"])
+        self.assertIn(ok.status_code, (302, 303))
+        bench = zhao_client.get(ok.headers["Location"])
+        self.assertEqual(bench.status_code, 200)
+        text = self.all_text(bench)
+        self.assertIn("赵老师", text)
+        self.assertIn("心理咨询", text)
+        self.assertIn("周岚", text)
+        self.assertIn(self.flags["appointment_tamper"], text)
+        self.assertIn(self.flags["report_idor"], text)
+        # 退出工作站后不能再进工作台。
+        token = CSRF_RE.search(text).group(1)
+        out = zhao_client.post("/clinic/doctor/logout",
+                               query_string={"instance_id": self.instance},
+                               data={"csrf_token": token})
+        self.assertIn(out.status_code, (302, 303))
+        self.assertIn(zhao_client.get("/clinic/doctor",
+                                      query_string={"instance_id": self.instance}).status_code,
+                      (302, 303))
+        # 医生会话按实例隔离：A 实例登录的医生进不了 B 实例的工作台。
+        with self.app.app_context():
+            second = publish_instance(self.range_id, 1, 30)
+        self.assertIn(client.get("/clinic/doctor",
+                                 query_string={"instance_id": second}).status_code, (302, 303))
+
+    # ---------- 15. 旧库升级与只读路径（DEF-03、§7） ----------
+
+    def test_old_clinic_database_is_migrated_with_doctor_accounts(self):
+        db_path = clinic_db_path(self.runtime, self.instance)
+        conn = sqlite3.connect(str(db_path))
+        try:
+            conn.execute("DROP TABLE clinic_doctors")
+            conn.execute("PRAGMA user_version=0")
+            conn.commit()
+        finally:
+            conn.close()
+        migrate_clinic_databases(self.runtime)
+        rows = list_doctors(self.runtime, self.instance)
+        self.assertEqual({row["doctor_code"] for row in rows}, {"D001", "D002", "D003"})
+        zhang = [row for row in rows if row["doctor_code"] == "D001"][0]
+        client = self.app.test_client()
+        ok = self.doctor_login(client, self.instance, zhang["login_name"], zhang["password"])
+        self.assertIn(ok.status_code, (302, 303))
+        # 同一实例的既有业务数据没有被升级破坏。
+        conn = open_clinic_db(self.runtime, self.instance)
+        try:
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM clinic_appointments WHERE instance_id=?",
+                (self.instance,)).fetchone()[0], 7)
+            self.assertEqual(conn.execute(
+                "SELECT count(*) FROM clinic_reports WHERE instance_id=?",
+                (self.instance,)).fetchone()[0], 5)
+        finally:
+            conn.close()
+
+    def test_read_paths_do_not_create_missing_databases(self):
+        from clinic_data import close_clinic_db_file
+        from clinic_data import open_clinic_db as open_clinic
+        with self.assertRaises(FileNotFoundError):
+            open_clinic(self.runtime, 987654, create=False)
+        self.assertFalse(clinic_db_path(self.runtime, 987654).exists())
+        # 校医院读路径缺库时 404，不会代建库；网关同样返回 401 且不建库。
+        db_path = clinic_db_path(self.runtime, self.instance)
+        close_clinic_db_file(self.runtime, self.instance)
+        db_path.unlink()
+        self.login_team()
+        self.assertEqual(self.clinic_page("/clinic/").status_code, 404)
+        self.assertFalse(db_path.exists())
+        key = "clinic_sk_%d_%s" % (self.instance, "0" * 32)
+        response = self.client.get("/ai-provider/v1/account",
+                                   headers={"Authorization": "Bearer " + key})
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(db_path.exists())
+
+    # ---------- 16. AI 网关额度并发扣减（§7 超发） ----------
+
+    def test_gateway_quota_is_atomic_under_concurrency(self):
+        key = self.api_key()
+        conn = open_clinic_db(self.runtime, self.instance)
+        try:
+            conn.execute("UPDATE clinic_ai_accounts SET credits_total=5, credits_used=3"
+                         " WHERE instance_id=?", (self.instance,))
+        finally:
+            conn.close()
+        payload = {"messages": [{"role": "user", "content": "最近总是失眠，白天没精神"}]}
+
+        def call(_):
+            client = self.app.test_client()
+            response = client.post("/ai-provider/v1/chat/completions", json=payload,
+                                   headers={"Authorization": "Bearer " + key})
+            return response.status_code
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            statuses = list(pool.map(call, range(12)))
+        self.assertEqual(statuses.count(200), 2, statuses)
+        self.assertEqual(statuses.count(429), 10, statuses)
+        account = self.account_rows(self.instance)
+        self.assertEqual(account["credits_used"], 5)
+        conn = open_clinic_db(self.runtime, self.instance)
+        try:
+            chats = conn.execute(
+                "SELECT count(*) FROM clinic_ai_usage WHERE instance_id=? AND kind='chat'",
+                (self.instance,)).fetchone()[0]
+        finally:
+            conn.close()
+        self.assertEqual(chats, 2)
 
 
 if __name__ == "__main__":

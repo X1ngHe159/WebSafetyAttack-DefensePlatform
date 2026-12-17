@@ -1,8 +1,10 @@
 import hashlib
 import json
 import os
+import queue
 import secrets
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -177,31 +179,68 @@ RANGES = (
 )
 
 
+# 连接管理：进程级常驻 keeper + 线程级长连接 + 进程级可重入写锁。
+# 根因：请求级连接随 teardown 关闭后，WAL 模式会在连接归零时回收 -wal/-shm，
+# 并发新建连接与该回收竞态，偶发把新连接降级为只读（BEGIN IMMEDIATE 报
+# "attempt to write a readonly database"），且只读连接上重试无法自愈。
+_KEEPERS = {}
+_KEEPERS_LOCK = threading.Lock()
+_WRITE_LOCK = threading.RLock()
+_local = threading.local()
+
+
+def _keeper_for(path):
+    """进程级常驻连接：保证连接数永不归零，WAL 文件不被回收。"""
+    path = str(path)
+    with _KEEPERS_LOCK:
+        conn = _KEEPERS.get(path)
+        if conn is None:
+            conn = sqlite3.connect(path, timeout=15, isolation_level=None,
+                                   check_same_thread=False)
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA journal_mode=WAL")
+            _KEEPERS[path] = conn
+        return conn
+
+
+def _thread_conns():
+    conns = getattr(_local, "conns", None)
+    if conns is None:
+        conns = _local.conns = {}
+    return conns
+
+
 def get_db():
-    if "db" not in g:
-        path = Path(current_app.instance_path) / "platform.sqlite3"
-        conn = sqlite3.connect(path, timeout=15, isolation_level=None)
+    path = str(Path(current_app.instance_path) / "platform.sqlite3")
+    _keeper_for(path)  # 先确保常驻连接存在，避免 WAL 文件被回收
+    conns = _thread_conns()
+    conn = conns.get(path)
+    if conn is None:
+        conn = sqlite3.connect(path, timeout=15, isolation_level=None,
+                               check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
-        g.db = conn
-    return g.db
+        conn.execute("PRAGMA journal_mode=WAL")
+        conns[path] = conn
+    g.db = conn
+    return conn
 
 
 def close_db(_error=None):
-    conn = g.pop("db", None)
-    if conn is not None:
-        conn.close()
+    # 连接按线程复用不关闭，只解除请求上下文引用。
+    g.pop("db", None)
 
 
 @contextmanager
 def write_transaction(conn):
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        yield
-        conn.commit()
-    except BaseException:
-        conn.rollback()
-        raise
+    with _WRITE_LOCK:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
 
 
 def _migrate_flags_points(conn):
@@ -330,9 +369,34 @@ def init_db():
                    "shop_secrets", "shop_merchants", "shop_products"):
         conn.execute(f"DROP TABLE IF EXISTS {legacy}")
     (Path(current_app.instance_path) / "shop").mkdir(parents=True, exist_ok=True)
+    # 已有实例的业务库升级到当前结构（商城：搜索历史表；校医院：医生账号表），
+    # 只在版本落后时执行一次，不改变业务数据；只迁移属于对应靶场的实例库，
+    # 避免旧版本跨靶场访问留下的残留文件被误当成业务库。
+    from clinic_data import migrate_clinic_databases
+    from range_data import migrate_shop_databases
+    migrate_shop_databases(
+        current_app.instance_path,
+        _instance_ids_for_range(conn, "range1_jd_shop"),
+    )
+    migrate_clinic_databases(
+        current_app.instance_path,
+        _instance_ids_for_range(conn, "range2_clinic"),
+    )
     # 每次启动清空对战现场：已有实例全部关闭、结算并归档，只留给管理员查看和删除。
     archive_instances_on_startup()
     return conn.execute("SELECT value FROM platform_config WHERE name='session_key'").fetchone()[0]
+
+
+def _instance_ids_for_range(conn, range_code):
+    """属于某个靶场的实例编号集合（业务库迁移时用来判断归属）。"""
+    return {
+        row["id"]
+        for row in conn.execute(
+            "SELECT i.id FROM range_instances i JOIN ranges r ON r.id = i.range_id"
+            " WHERE r.code = ?",
+            (range_code,),
+        )
+    }
 
 
 def archive_instances_on_startup():
@@ -376,6 +440,10 @@ def delete_instance(instance_id):
         conn.execute("DELETE FROM flags WHERE instance_id=?", (instance_id,))
         conn.execute("DELETE FROM range_instances WHERE id=?", (instance_id,))
     base = Path(current_app.instance_path)
+    from clinic_data import close_clinic_db_file
+    from range_data import close_shop_db_file
+    close_shop_db_file(base, instance_id)
+    close_clinic_db_file(base, instance_id)
     runtime_file = base / "runtime" / (row["runtime_key"] + ".json")
     try:
         runtime_file.unlink()
@@ -450,9 +518,11 @@ def publish_instance(range_id, admin_id, duration_minutes=DEFAULT_DURATION_MINUT
         if range_code == "range1_jd_shop":
             from range_data import plant_instance
             plant_instance(conn, new_instance, flags, current_app.instance_path)
-        else:
+        elif range_code == "range2_clinic":
             from clinic_data import plant_instance as plant_clinic
             plant_clinic(conn, new_instance, flags, current_app.instance_path)
+        else:
+            raise ValueError("未知靶场")
     return new_instance
 
 

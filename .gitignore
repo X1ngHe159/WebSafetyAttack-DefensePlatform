@@ -6,3 +6,6 @@ instance/
 *.db-*
 *.sqlite3
 *.sqlite3-*
+运行环境/
+acceptance/accept-data-*/
+acceptance/evidence/

@@ -1,0 +1,26 @@
+{% extends 'clinic/doctor_base.html' %}{% block title %}医生工作台{% endblock %}
+{% block content %}
+<div class="clinic-page-head"><span class="clinic-eyebrow">DOCTOR WORKSTATION</span><h1>{{ doctor.name }} · {{ doctor.department }} 工作台</h1><p>工号 {{ doctor.doctor_code }}，仅显示本科室预约与报告复核记录。</p></div>
+<section class="clinic-card mb-3" aria-label="本科室预约">
+  <div class="clinic-card-head"><h2>本科室预约</h2><span class="clinic-muted">{{ appointments|length }} 条</span></div>
+  {% if appointments %}
+  <div style="overflow-x:auto"><table class="clinic-table">
+    <thead><tr><th>预约号</th><th>就诊学生</th><th>就诊时间</th><th>主诉</th><th>状态</th><th>医生内部备注</th></tr></thead>
+    <tbody>
+    {% for row in appointments %}<tr><td>{{ row.id }}</td><td>{{ row.student_name }} <span class="clinic-muted">{{ row.student_no }}</span></td><td>{{ row.scheduled_at }}</td><td>{{ row.chief_complaint }}</td><td><span class="clinic-tag {% if row.status == '已完成' %}done{% endif %}">{{ row.status }}</span></td><td>{% if row.internal_note %}{{ row.internal_note }}{% else %}<span class="clinic-muted">—</span>{% endif %}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="clinic-muted">本科室暂无预约记录。</p>{% endif %}
+</section>
+<section class="clinic-card" aria-label="报告复核">
+  <div class="clinic-card-head"><h2>报告复核记录</h2><span class="clinic-muted">{{ reports|length }} 份</span></div>
+  {% if reports %}
+  <div style="overflow-x:auto"><table class="clinic-table">
+    <thead><tr><th>报告号</th><th>就诊学生</th><th>检查项目</th><th>结论</th><th>复核意见</th></tr></thead>
+    <tbody>
+    {% for row in reports %}<tr><td>{{ row.id }}</td><td>{{ row.student_name }} <span class="clinic-muted">{{ row.student_no }}</span></td><td>{{ row.test_name }}</td><td>{{ row.conclusion }}</td><td>{% if row.reviewer_note %}{{ row.reviewer_note }}{% else %}<span class="clinic-muted">—</span>{% endif %}</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="clinic-muted">暂无报告复核记录。</p>{% endif %}
+</section>
+{% endblock %}

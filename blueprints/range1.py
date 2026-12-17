@@ -11,10 +11,12 @@ from auth import positive_id
 from db import get_db
 from range_data import (CATEGORIES, KNOWLEDGE, MAX_UPLOAD_BYTES, PNG_SIGNATURE,
                         REVIEWS, SEARCH_HISTORY, SELLERS, SHOP_NOTICES, open_shop_db,
-                        png_size, sample_avatar, seller_name, upload_dir)
+                        png_size, recent_searches, record_search, sample_avatar,
+                        seller_name, shop_media_dir, upload_dir)
 
 bp = Blueprint("range1", __name__, url_prefix="/range1")
 
+SHOP_RANGE_CODE = "range1_jd_shop"
 MAX_QUERY_LENGTH = 80
 MAX_LEGACY_QUERY_LENGTH = 200
 BLOCKED_SQL_KEYWORDS = ("drop", "delete", "insert", "update", "alter", "attach",
@@ -30,10 +32,23 @@ def shop_url(endpoint, **values):
 bp.add_app_template_global(shop_url)
 bp.add_app_template_global(CATEGORIES, "categories")
 bp.add_app_template_global(SELLERS, "sellers")
-bp.add_app_template_global(SEARCH_HISTORY, "search_history")
 bp.add_app_template_global(SHOP_NOTICES, "shop_notices")
 bp.add_app_template_global(KNOWLEDGE, "knowledge")
 bp.add_app_template_global(seller_name)
+
+
+@bp.context_processor
+def search_history_context():
+    """搜索框下拉里展示的“最近搜索”：按实例 + 当前队伍实时读取。"""
+    instance = g.get("shop_instance")
+    if instance is None or g.get("shop_preview") or g.get("user") is None:
+        return {"search_history": SEARCH_HISTORY}
+    try:
+        conn = g.get("shop_db") or shop_db()
+        terms = recent_searches(conn, instance["id"], g.user["id"])
+    except (sqlite3.Error, FileNotFoundError):
+        terms = list(SEARCH_HISTORY)
+    return {"search_history": terms}
 
 
 def shop_db():
@@ -43,7 +58,10 @@ def shop_db():
     """
     conn = g.get("shop_db")
     if conn is None:
-        conn = open_shop_db(current_app.instance_path, g.shop_instance["id"])
+        try:
+            conn = open_shop_db(current_app.instance_path, g.shop_instance["id"], create=False)
+        except FileNotFoundError:
+            abort(404, description="实例数据不存在")
         g.shop_db = conn
     return conn
 
@@ -59,23 +77,28 @@ def _load_instance():
     raw = request.args.get("instance_id", type=int)
     if raw is None:
         raw = request.form.get("instance_id", type=int)
-    if raw is None or raw <= 0 or raw > 2**63 - 1:
+    if raw is None:
+        return None
+    if raw <= 0 or raw > 2**63 - 1:
         abort(404, description="实例不存在")
     row = get_db().execute(
-        "SELECT i.id, i.status, i.deadline, i.archived_at, r.title, i.runtime_key"
+        "SELECT i.id, i.status, i.deadline, i.archived_at, r.title, r.code, i.runtime_key"
         " FROM range_instances i JOIN ranges r ON r.id=i.range_id WHERE i.id=?",
         (raw,),
     ).fetchone()
-    if row is None:
+    # 跨靶场访问：实例号属于别的靶场时，与“实例不存在”一样返回 404。
+    if row is None or row["code"] != SHOP_RANGE_CODE:
         abort(404, description="实例不存在")
     return row
 
 
 @bp.before_request
 def load_shop():
+    instance = _load_instance()
     if g.user is None:
         return redirect(url_for("team.login"))
-    instance = _load_instance()
+    if instance is None:
+        abort(404, description="实例不存在")
     preview = g.user["role"] == "admin"
     # 管理员只读预览：只允许看目录与商品详情，不进入任何业务接口，避免自己踩中埋点。
     if preview and (request.method != "GET" or request.endpoint not in
@@ -111,6 +134,9 @@ def index():
     if category and category not in CATEGORIES:
         abort(404, description="分类不存在")
     products = catalog_products(conn, g.shop_instance["id"], query, category)
+    # 搜索成功后记录为当前队伍的最近搜索（管理员只读预览不记录）。
+    if query and not g.shop_preview:
+        record_search(conn, g.shop_instance["id"], g.user["id"], query)
     return render_template("range1/index.html", products=products, query=query,
                            category=category, categories=CATEGORIES, flag=None)
 
@@ -279,13 +305,20 @@ def upload():
 
 @bp.get("/upload/file")
 def upload_file():
-    """头像回执接口：把文件名直接拼进上传目录后打开，没有做路径规范化（练习点）。"""
+    """头像回执接口：把文件名直接拼进上传目录后打开（练习点）。
+
+    读取范围被限制在当前实例自己的上传目录与素材目录内，跨实例/跨靶场不可读。
+    """
     name = request.args.get("name") or ""
     if not name or len(name) > 300:
         abort(400, description="缺少文件名")
-    base = upload_dir(current_app.instance_path, g.shop_instance["id"])
+    uploads = upload_dir(current_app.instance_path, g.shop_instance["id"]).resolve()
+    media = shop_media_dir(current_app.instance_path, g.shop_instance["id"]).resolve()
+    target = (uploads / name).resolve()
+    if not any(target == root or root in target.parents for root in (uploads, media)):
+        abort(404, description="文件不存在")
     try:
-        raw = (base / name).read_bytes()[:65536]
+        raw = target.read_bytes()[:65536]
     except OSError:
         abort(404, description="文件不存在")
     image = text = None

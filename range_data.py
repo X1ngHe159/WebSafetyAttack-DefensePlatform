@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import struct
+import threading
 import zlib
 from pathlib import Path
 
@@ -79,6 +80,9 @@ def seller_name(product_id):
 
 # 商城业务侧的数据结构。练习用的 Flag 以业务数据的形式埋在这里，
 # 只能通过四个业务接口的缺陷读到，不会出现在任何正常页面上。
+# 注意：读请求只打开已有库，不再执行建表/写种子数据（由发布与启动迁移负责），
+# 避免并发访问时每个请求都去抢写锁。
+SHOP_SCHEMA_VERSION = 2
 SHOP_SCHEMA = """
     CREATE TABLE IF NOT EXISTS shop_products (
         id INTEGER PRIMARY KEY,
@@ -127,6 +131,13 @@ SHOP_SCHEMA = """
         point TEXT NOT NULL,
         PRIMARY KEY (team_id, instance_id, point)
     );
+    CREATE TABLE IF NOT EXISTS shop_search_history (
+        instance_id INTEGER NOT NULL REFERENCES range_instances(id),
+        team_id INTEGER NOT NULL REFERENCES users(id),
+        term TEXT NOT NULL,
+        searched_at TEXT NOT NULL,
+        PRIMARY KEY (instance_id, team_id, term)
+    );
 """
 
 MERCHANT_LOGIN = "qinghewenfang"
@@ -134,6 +145,7 @@ MERCHANT_PASSWORD = "123456"
 ORDER_BASE = 1000
 UPLOAD_TICKET_NAME = "AV-036.txt"
 MAX_UPLOAD_BYTES = 512 * 1024
+SEARCH_HISTORY_LIMIT = 6
 
 
 def order_ids(instance_id):
@@ -159,21 +171,145 @@ def ensure_instance_dirs(instance_path, instance_id):
 
 SHOP_DB_DIRNAME = "shop"
 
+_SHOP_KEEPERS = {}
+_SHOP_KEEPERS_LOCK = threading.Lock()
+
+
+def _keeper_for(path):
+    """每个商城库保留一条常驻连接，避免 WAL 在并发下被回收造成只读/锁定异常。"""
+    key = str(path)
+    with _SHOP_KEEPERS_LOCK:
+        conn = _SHOP_KEEPERS.get(key)
+        if conn is None:
+            conn = sqlite3.connect(key, timeout=15, isolation_level=None, check_same_thread=False)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=15000")
+            _SHOP_KEEPERS[key] = conn
+        return conn
+
 
 def shop_db_path(instance_path, instance_id):
     """每个实例一个独立的商城数据库：实例之间的业务数据互不可见。"""
     return Path(instance_path) / SHOP_DB_DIRNAME / f"{instance_id}.sqlite3"
 
 
-def open_shop_db(instance_path, instance_id):
-    """打开（必要时初始化）某个实例的商城数据库。"""
-    path = shop_db_path(instance_path, instance_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=15, isolation_level=None)
-    conn.row_factory = sqlite3.Row
+def _seed_merchants(conn, instance_id, weakpwd_secret=""):
+    """写入/覆盖本实例的四个入驻商家；只有青禾文房的合作档案里埋着弱口令 Flag。"""
+    rows = []
+    for code, name, login, password, label in SELLERS:
+        secret = weakpwd_secret if code == VULNERABLE_SELLER else ""
+        rows.append((instance_id, code, name, login, password,
+                     f"本店主营{label}，合作档案与结算记录请在商家后台查看。", secret))
+    conn.executemany("""
+        INSERT OR REPLACE INTO shop_merchants
+            (instance_id, merchant_code, merchant_name, login_name, password,
+             public_notice, archive_secret)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, rows)
+
+
+def _ensure_shop_schema(conn, instance_id=None):
+    """建表/升级商城库。
+
+    旧版（第七轮及以前）的商城库是单商家结构（`shop_merchants` 只有
+    `shop_name` 列），升级时重建商家表并沿用原合作凭据，再补上搜索历史表；
+    新库直接建表。读路径不会走到这里（`create=False`）。
+    """
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(shop_merchants)")]
+    legacy_merchants = bool(columns) and "merchant_name" not in columns
+    legacy_secret = ""
+    if legacy_merchants:
+        row = conn.execute("SELECT archive_secret FROM shop_merchants LIMIT 1").fetchone()
+        if row is not None:
+            legacy_secret = row["archive_secret"] or ""
+        conn.execute("DROP TABLE shop_merchants")
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= SHOP_SCHEMA_VERSION and not legacy_merchants:
+        return
     conn.executescript(SHOP_SCHEMA)
     conn.executemany("INSERT OR IGNORE INTO shop_products VALUES (?, ?, ?, ?, ?)", PRODUCTS)
+    if instance_id is not None:
+        empty = conn.execute("SELECT 1 FROM shop_merchants LIMIT 1").fetchone() is None
+        if legacy_merchants or empty:
+            _seed_merchants(conn, instance_id, legacy_secret)
+    conn.execute("PRAGMA user_version = %d" % SHOP_SCHEMA_VERSION)
+
+
+def open_shop_db(instance_path, instance_id, create=True):
+    """打开某个实例的商城数据库。
+
+    create=True（发布/迁移时）会建表并写入商品种子；create=False（业务读路径）
+    只打开已经存在的库，不建库、不写表。
+    """
+    path = shop_db_path(instance_path, instance_id)
+    if not path.exists():
+        if not create:
+            raise FileNotFoundError(str(path))
+        path.parent.mkdir(parents=True, exist_ok=True)
+    _keeper_for(path)
+    conn = sqlite3.connect(path, timeout=15, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=15000")
+    if create:
+        _ensure_shop_schema(conn, instance_id)
     return conn
+
+
+def migrate_shop_databases(instance_path, instance_ids=None):
+    """服务启动时把已存在的商城库升级到当前表结构（含新增的搜索历史表）。
+
+    instance_ids 非 None 时只迁移这些实例的库（调用方按靶场归属筛选），
+    其他靶场的残留文件不建表、不迁移。
+    """
+    folder = Path(instance_path) / SHOP_DB_DIRNAME
+    if not folder.is_dir():
+        return
+    for path in sorted(folder.glob("*.sqlite3")):
+        try:
+            instance_id = int(path.stem)
+        except ValueError:
+            continue
+        if instance_ids is not None and instance_id not in instance_ids:
+            continue
+        try:
+            conn = open_shop_db(instance_path, instance_id, create=True)
+            conn.close()
+        except sqlite3.Error:
+            continue
+
+
+def close_shop_db_file(instance_path, instance_id):
+    """删除实例前关掉该库的常驻连接，Windows 下才能移除 sqlite 文件。"""
+    key = str(shop_db_path(instance_path, instance_id))
+    with _SHOP_KEEPERS_LOCK:
+        conn = _SHOP_KEEPERS.pop(key, None)
+    if conn is not None:
+        try:
+            conn.close()
+        except sqlite3.Error:
+            pass
+
+
+def record_search(conn, instance_id, team_id, term):
+    """记录当前队伍在本实例的最近一次有效搜索（同一词只保留最新时间）。"""
+    term = (term or "").strip()
+    if not term:
+        return
+    conn.execute(
+        "INSERT OR REPLACE INTO shop_search_history (instance_id, team_id, term, searched_at)"
+        " VALUES (?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))",
+        (instance_id, team_id, term),
+    )
+
+
+def recent_searches(conn, instance_id, team_id, limit=SEARCH_HISTORY_LIMIT):
+    """当前队伍在本实例的最近搜索词；没有任何记录时回退到默认示例词。"""
+    rows = conn.execute(
+        "SELECT term FROM shop_search_history WHERE instance_id=? AND team_id=?"
+        " ORDER BY searched_at DESC, rowid DESC LIMIT ?",
+        (instance_id, team_id, limit),
+    ).fetchall()
+    return [row["term"] for row in rows] or list(SEARCH_HISTORY)
 
 
 def plant_instance(conn, instance_id, flags, instance_path):
@@ -183,22 +319,12 @@ def plant_instance(conn, instance_id, flags, instance_path):
     订单越权 -> 其他买家的签收信息。四个接口分别因为各自的实现缺陷把它们泄露出去。
     每个实例一份独立的商城库，旧版搜索接口即使被注入也只能读到当前实例的数据。
     """
-    merchants = []
-    for code, name, login, password, label in SELLERS:
-        secret = flags["weakpwd"] if code == VULNERABLE_SELLER else ""
-        merchants.append((instance_id, code, name, login, password,
-                          f"本店主营{label}，合作档案与结算记录请在商家后台查看。", secret))
     team1 = conn.execute("SELECT id FROM users WHERE username='team1'").fetchone()["id"]
     team2 = conn.execute("SELECT id FROM users WHERE username='team2'").fetchone()["id"]
     own1, own2, other = order_ids(instance_id)
     shop = open_shop_db(instance_path, instance_id)
     try:
-        shop.executemany("""
-            INSERT OR REPLACE INTO shop_merchants
-                (instance_id, merchant_code, merchant_name, login_name, password,
-                 public_notice, archive_secret)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, merchants)
+        _seed_merchants(shop, instance_id, flags["weakpwd"])
         shop.execute("INSERT OR REPLACE INTO shop_secrets (instance_id, id, label, secret)"
                      " VALUES (?, 1, ?, ?)", (instance_id, "供应商内部核验号", flags["sqli"]))
         shop.executemany("""
